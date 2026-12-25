@@ -931,15 +931,15 @@
   /* ------------------------------ JOURNAL D'AUDIT ------------------------------ */
   async function pUtilisateurs(v) {
     v.innerHTML = '<div class="card"><h2>Gestion des utilisateurs</h2><p class="muted">Vous pouvez inviter un nouveau compte User et modifier les rôles existants. La suppression de comptes est volontairement indisponible pour éviter de supprimer leurs extractions.</p>' +
-      '<form id="inviteForm" class="row"><label class="f"><span>Adresse e-mail</span><input id="inviteEmail" type="email" autocomplete="email" required></label><label class="f"><span>Nom (facultatif)</span><input id="inviteName" maxlength="120"></label><button class="primary" id="inviteButton">Inviter un utilisateur</button></form><p id="inviteMsg" class="small" role="status"></p>' +
+      '<form id="inviteForm" class="row"><label class="f"><span>Adresse e-mail</span><input id="inviteEmail" type="email" autocomplete="email" required></label><label class="f"><span>Nom d’utilisateur</span><input id="inviteUsername" autocomplete="off" minlength="3" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9.-]{2,31}" required></label><label class="f"><span>Nom (facultatif)</span><input id="inviteName" maxlength="120"></label><button class="primary" id="inviteButton">Inviter un utilisateur</button></form><p id="inviteMsg" class="small" role="status"></p>' +
       '<div id="userList" class="empty">Chargement des comptes…</div></div>';
     const host = $('#userList');
     $('#inviteForm').onsubmit = async ev => {
       ev.preventDefault();
-      const button = $('#inviteButton'), msg = $('#inviteMsg'), email = $('#inviteEmail').value, name = $('#inviteName').value;
+      const button = $('#inviteButton'), msg = $('#inviteMsg'), email = $('#inviteEmail').value, name = $('#inviteName').value, username = $('#inviteUsername').value;
       button.disabled = true; msg.textContent = '';
       try {
-        const invited = await window.PILOTAGE_BACKEND.inviteUser(email, name);
+        const invited = await window.PILOTAGE_BACKEND.inviteUser(email, name, username);
         if (!v.isConnected) return;
         toast('Invitation envoyée à ' + invited.email + '.');
         await pUtilisateurs(v);
@@ -950,9 +950,18 @@
     try { users = await window.PILOTAGE_BACKEND.listUsers(); }
     catch (e) { host.innerHTML = '<div class="note bad">Lecture des utilisateurs impossible : ' + esc(e && e.message || e) + '</div>'; return; }
     if (!host.isConnected) return;
-    host.innerHTML = '<div class="tbl-wrap"><table class="t"><thead><tr><th>Compte</th><th>Adresse e-mail</th><th>Rôle</th><th>Action</th></tr></thead><tbody>' + users.map(u =>
-      '<tr><td>' + esc(u.full_name || u.email || 'Utilisateur') + (u.id === window.PILOTAGE_BACKEND.userId() ? ' (vous)' : '') + '</td><td>' + esc(u.email || '—') + '</td><td><select data-role="' + esc(u.id) + '"' + (u.id === window.PILOTAGE_BACKEND.userId() ? ' disabled' : '') + '><option value="user"' + (u.role !== 'admin' ? ' selected' : '') + '>User</option><option value="admin"' + (u.role === 'admin' ? ' selected' : '') + '>Admin</option></select></td><td><button data-save-role="' + esc(u.id) + '"' + (u.id === window.PILOTAGE_BACKEND.userId() ? ' disabled' : '') + '>Enregistrer</button></td></tr>'
+    host.innerHTML = '<div class="tbl-wrap"><table class="t"><thead><tr><th>Compte</th><th>Nom d’utilisateur</th><th>Adresse e-mail</th><th>Rôle</th><th>Action</th></tr></thead><tbody>' + users.map(u =>
+      '<tr><td>' + esc(u.full_name || u.email || 'Utilisateur') + (u.id === window.PILOTAGE_BACKEND.userId() ? ' (vous)' : '') + '</td><td><input data-username="' + esc(u.id) + '" value="' + esc(u.username || '') + '" minlength="3" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9.-]{2,31}" placeholder="À définir" aria-label="Nom d’utilisateur"></td><td>' + esc(u.email || '—') + '</td><td><select data-role="' + esc(u.id) + '"' + (u.id === window.PILOTAGE_BACKEND.userId() ? ' disabled' : '') + '><option value="user"' + (u.role !== 'admin' ? ' selected' : '') + '>User</option><option value="admin"' + (u.role === 'admin' ? ' selected' : '') + '>Admin</option></select></td><td><button data-save-username="' + esc(u.id) + '">Enregistrer le nom</button> <button data-save-role="' + esc(u.id) + '"' + (u.id === window.PILOTAGE_BACKEND.userId() ? ' disabled' : '') + '>Enregistrer le rôle</button></td></tr>'
     ).join('') + '</tbody></table></div><p id="userMsg" class="small" aria-live="polite"></p>';
+    host.querySelectorAll('[data-save-username]').forEach(button => {
+      button.onclick = async () => {
+        const id = button.dataset.saveUsername, input = host.querySelector('[data-username="' + id + '"]'), msg = $('#userMsg');
+        button.disabled = true; msg.textContent = '';
+        try { await window.PILOTAGE_BACKEND.setUsername(id, input.value); msg.textContent = 'Nom d’utilisateur enregistré.'; }
+        catch (e) { msg.textContent = 'Modification impossible : ' + (e && e.message || e); }
+        finally { button.disabled = false; }
+      };
+    });
     host.querySelectorAll('[data-save-role]').forEach(button => {
       button.onclick = async () => {
         const id = button.dataset.saveRole, select = host.querySelector('[data-role="' + id + '"]'), msg = $('#userMsg');

@@ -33,7 +33,7 @@
   function authMessage(error) {
     const message = String(error && error.message || '');
     if (/fetch|network|failed to|délai|timeout/i.test(message)) return 'Connexion au service impossible ou trop lente. Vérifiez Internet, l’heure du poste et les restrictions réseau de votre entreprise.';
-    if (/invalid login credentials|invalid.*credentials/i.test(message)) return 'Adresse e-mail ou mot de passe incorrecte.';
+    if (/invalid login credentials|invalid.*credentials/i.test(message)) return 'Nom d’utilisateur ou mot de passe incorrect.';
     if (/email not confirmed/i.test(message)) return 'Cette adresse e-mail n’est pas encore confirmée. Vérifiez votre boîte de réception.';
     if (/too many requests|rate limit/i.test(message)) return 'Trop de tentatives. Patientez quelques minutes avant de réessayer.';
     return message || 'La demande a échoué. Réessayez ou contactez l’administrateur.';
@@ -41,17 +41,34 @@
   function renderLogin(resolve) {
     $('#nav').innerHTML = ''; $('#topActions').innerHTML = '';
     $('#view').innerHTML = '<div class="card" style="max-width:420px;margin:40px auto"><h2>Connexion</h2><p class="muted small">Accès réservé aux utilisateurs autorisés.</p>' +
-      '<form id="loginForm"><label class="f"><span>Adresse e-mail</span><input type="email" id="lgMail" autocomplete="username" required style="width:100%"></label>' +
+      '<form id="loginForm"><label class="f"><span>Nom d’utilisateur</span><input type="text" id="lgUsername" autocomplete="username" minlength="3" maxlength="32" required style="width:100%"></label>' +
       '<label class="f"><span>Mot de passe</span><input type="password" id="lgPwd" autocomplete="current-password" required style="width:100%"></label>' +
       '<div id="lgMsg" class="small" role="status" style="color:var(--bad);min-height:18px;margin-bottom:8px"></div><button class="primary" type="submit" id="lgBtn">Se connecter</button> <button type="button" id="forgotLink">Mot de passe oublié ?</button></form></div>';
     $('#forgotLink').onclick = () => renderForgot(resolve);
     $('#loginForm').onsubmit = async ev => {
       ev.preventDefault(); const b = $('#lgBtn'), msg = $('#lgMsg'); b.disabled = true; msg.textContent = '';
       try {
-        const { data, error } = await sb.auth.signInWithPassword({ email: $('#lgMail').value.trim(), password: $('#lgPwd').value });
-        if (error) throw error;
-        if (!data.session) throw new Error('Supabase n’a pas renvoyé de session.');
-        freshLogin = true; resolve(data.session);
+        const { data, error } = await sb.functions.invoke('username-login', {
+          body: { username: $('#lgUsername').value.trim(), password: $('#lgPwd').value }
+        });
+        if (error) {
+          let detail = error.message;
+          if (error.context && typeof error.context.json === 'function') {
+            const body = await error.context.json().catch(() => null);
+            if (body && body.error) detail = body.error;
+          }
+          throw new Error(detail);
+        }
+        if (!data || typeof data.access_token !== 'string' || typeof data.refresh_token !== 'string') {
+          throw new Error('Le service de connexion n’a pas renvoyé de session valide.');
+        }
+        const { data: sessionData, error: sessionError } = await sb.auth.setSession({
+          access_token: data.access_token,
+          refresh_token: data.refresh_token
+        });
+        if (sessionError) throw sessionError;
+        if (!sessionData.session) throw new Error('Supabase n’a pas renvoyé de session.');
+        freshLogin = true; resolve(sessionData.session);
       } catch (error) { msg.textContent = authMessage(error); b.disabled = false; }
     };
   }
@@ -106,12 +123,12 @@
     async signOut() { const { error } = await sb.auth.signOut(); if (error) throw error; location.reload(); },
     async listUsers() {
       if (!profile || profile.role !== 'admin') throw new Error('Accès réservé à l’administrateur.');
-      return need(await sb.from('profiles').select('id,email,full_name,role').order('email'), 'Lecture des comptes');
+      return need(await sb.from('profiles').select('id,email,full_name,username,role').order('email'), 'Lecture des comptes');
     },
-    async inviteUser(email, fullName) {
+    async inviteUser(email, fullName, username) {
       if (!profile || profile.role !== 'admin') throw new Error('Accès réservé à l’administrateur.');
       const { data, error } = await sb.functions.invoke('admin-invite-user', {
-        body: { email: String(email || '').trim(), full_name: String(fullName || '').trim() }
+        body: { email: String(email || '').trim(), full_name: String(fullName || '').trim(), username: String(username || '').trim() }
       });
       if (error) {
         let detail = error.message;
@@ -123,6 +140,18 @@
       }
       if (!data || !data.id) throw new Error('Supabase n’a pas confirmé la création du compte.');
       return data;
+    },
+    async setUsername(id, username) {
+      if (!profile || profile.role !== 'admin') throw new Error('Accès réservé à l’administrateur.');
+      const normalized = String(username || '').trim();
+      if (!/^[A-Za-z0-9][A-Za-z0-9.-]{2,31}$/.test(normalized)) {
+        throw new Error('Le nom d’utilisateur doit contenir 3 à 32 caractères : lettres, chiffres, points ou tirets.');
+      }
+      const result = await sb.from('profiles').update({ username: normalized }).eq('id', id).select('id').single();
+      if (result.error && /profiles_username_normalized_uidx|duplicate key/i.test(result.error.message)) {
+        throw new Error('Ce nom d’utilisateur est déjà utilisé.');
+      }
+      need(result, 'Modification du nom d’utilisateur');
     },
     async setUserRole(id, role) {
       if (!profile || profile.role !== 'admin') throw new Error('Accès réservé à l’administrateur.');
@@ -146,7 +175,7 @@
         history.replaceState(null, '', location.pathname + '#import');
       }
       while (!session) session = await loginView();
-      const pr = await sb.from('profiles').select('id,email,full_name,role').eq('id', session.user.id).maybeSingle();
+      const pr = await sb.from('profiles').select('id,email,full_name,username,role').eq('id', session.user.id).maybeSingle();
       if (pr.error) throw new Error('Impossible de vérifier votre profil Supabase : ' + pr.error.message + '. Vérifiez la migration et les politiques RLS.');
       if (!pr.data) throw new Error('Aucun profil n’est associé à ce compte. L’administrateur doit vérifier la ligne profiles et la migration Supabase.');
       if (!['admin', 'user'].includes(pr.data.role)) throw new Error('Rôle de compte inconnu (' + pr.data.role + '). L’administrateur doit vérifier les rôles Supabase.');

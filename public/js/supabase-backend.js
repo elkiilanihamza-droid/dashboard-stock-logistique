@@ -153,6 +153,7 @@
       profile = pr.data; profile.email = profile.email || session.user.email;
 
       window.LogiStore = {
+        canImport: true,
         canWrite: profile.role === 'admin',
         async list() {
           const records = need(await sb.from('logistics_imports').select('import_key,owner_id,payload,created_at').order('created_at', { ascending: false }), 'Lecture des imports REC/EXP');

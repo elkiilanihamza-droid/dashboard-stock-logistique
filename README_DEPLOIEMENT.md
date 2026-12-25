@@ -1,8 +1,7 @@
 # Déploiement indépendant de Claude.ai : Netlify (ou Vercel) + Supabase
 
-**État : préparé, NON déployé, NON testé contre un vrai projet Supabase.**
-Ce dossier contient tout le nécessaire. Tant que vous n'avez pas exécuté la liste de contrôle de l'étape 7,
-considérez que le site n'est pas en ligne et que la persistance n'est pas démontrée.
+**Cette modification locale n’a pas été publiée ni testée contre le projet Supabase réel.**
+Le site GitHub Pages existant reste en ligne sur sa version publiée jusqu’au prochain déploiement.
 
 ## Architecture
 
@@ -10,23 +9,24 @@ considérez que le site n'est pas en ligne et que la persistance n'est pas démo
 |---|---|---|
 | Site (HTML/JS statique) | Netlify ou Vercel | HTTPS automatique, URL stable, domaine personnalisé possible, gratuit pour ce volume |
 | Base de données persistante | Supabase (PostgreSQL) | Une seule base partagée par tous les ordinateurs |
-| Connexion et rôles | Supabase Auth + table `profiles` + sécurité par ligne (RLS) | Indépendant de Claude.ai ; la règle « seul l'administrateur écrit » est appliquée par la base, pas seulement par l'interface |
-| Sauvegardes | GitHub Actions (`.github/workflows/backup.yml`) | Export quotidien `pg_dump` conservé 30 jours |
+| Connexion et rôles | Supabase Auth + table `profiles` + sécurité par ligne (RLS) | Les utilisateurs n’accèdent qu’à leurs données ; l’Admin voit tout et gère les rôles |
+| Sauvegardes | Export PostgreSQL externe vérifié | Stocké hors du dépôt GitHub et des fichiers publiés |
 
 Le navigateur ne contient que l'URL du projet et la clé publique « anon ». Elle ne donne accès à rien sans connexion.
 **Ne jamais** mettre la clé `service_role` ni un mot de passe dans `public/`.
 
 ## Étapes
 
-### 1. Créer le projet Supabase
-1. Créez un compte sur supabase.com, puis « New project » (choisissez une région européenne, notez le mot de passe de la base dans un gestionnaire de mots de passe).
-2. **SQL Editor > New query** : collez le contenu de `supabase/schema.sql`, cliquez **Run**.
+### 1. Préparer le projet Supabase existant
+1. N’effacez pas le projet ni ses tables. Prenez une sauvegarde vérifiée.
+2. Pour ce projet existant, exécutez `supabase/01_migration_existing_project.sql` si ce n’est pas déjà fait. Vérifiez qu’il existe exactement un profil Admin, puis exécutez `supabase/02_migration_private_histories.sql`. Le script s’arrête sans modifier les données s’il trouve zéro ou plusieurs Admins. Il conserve les lignes et attribue les anciennes extractions stock à l’Admin unique. Ne lancez pas `schema.sql` sur cette base : il décrit un modèle antérieur différent.
 3. **Authentication > Providers > Email** : désactivez « Allow new users to sign up » (personne ne peut s'inscrire seul). Activez si possible une longueur minimale de mot de passe de 12.
-4. **Authentication > Users > Add user** : créez d'abord **votre compte** (il devient automatiquement `admin`), puis les comptes de consultation (rôle `viewer` par défaut).
-5. Pour promouvoir un compte : SQL Editor : `update public.profiles set role = 'admin' where email = 'prenom.nom@exemple.com';`
+4. Conservez le compte Admin existant. Pour inviter des comptes depuis l’application, déployez `supabase/functions/admin-invite-user/index.ts` avec `supabase functions deploy admin-invite-user`. N’activez pas `--no-verify-jwt`. La fonction s’appuie sur `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` et éventuellement `APP_SITE_URL` côté Edge Function ; vérifiez leur disponibilité/configuration dans les secrets de fonctions Supabase. `APP_SITE_URL` doit être autorisée dans Redirect URLs. La clé service_role ne doit jamais être placée dans le dépôt ou le navigateur. En attendant le déploiement, créez les comptes dans Supabase Auth ; après migration ils reçoivent le rôle `user`.
 
 ### 2. Renseigner la configuration
 Dans `public/js/config.js` : `SUPABASE_URL` et `SUPABASE_ANON_KEY` (Project Settings > API : « Project URL » et clé **anon public**).
+
+Dans **Authentication > URL Configuration > Redirect URLs**, autorisez `https://elkiilanihamza-droid.github.io/dashboard-stock-logistique/` et, au besoin, l’adresse de développement. La récupération de mot de passe redirige vers cette URL avec le sous-chemin du dépôt. Vérifiez aussi la configuration d’e-mail/SMTP Supabase.
 
 ### 3. Publier le site
 - **Netlify** : « Add new site > Deploy manually » : glissez le dossier `public` (ou reliez un dépôt Git privé ; `netlify.toml` est déjà prêt).
@@ -34,28 +34,38 @@ Dans `public/js/config.js` : `SUPABASE_URL` et `SUPABASE_ANON_KEY` (Project Sett
 - **GitHub Pages** : reliez le dépôt GitHub, puis dans **Settings > Pages**, choisissez **GitHub Actions** comme source. Le workflow `.github/workflows/pages.yml` publie automatiquement le dossier `public` après chaque push sur `main`. L'adresse sera `https://<utilisateur>.github.io/<nom-du-dépôt>/`.
 - HTTPS est activé automatiquement. Pour une adresse à vous (ex. `stock.votre-domaine.ma`) : Domain settings > Add custom domain, puis créez l'enregistrement DNS indiqué chez votre registraire. La disponibilité d'un nom de domaine se vérifie chez le registraire.
 
-### 4. Reprendre vos données actuelles
-Dans la version Claude actuelle : page **Historique > Exporter toutes les données (JSON)**. Dans le nouveau site, en administrateur : **Historique > Restaurer depuis une sauvegarde…**. Les extractions sont ajoutées sans rien écraser.
+### 4. Données historiques
+La migration ne supprime pas les extractions existantes. Comme l’ancien schéma ne mémorisait pas leur auteur, elles sont attribuées à l’Admin indiqué. Les anciens imports REC/EXP restent conservés dans `settings`, lisibles uniquement par Admin, avec auteur inconnu.
 
-### 5. Sauvegardes automatiques
-1. Créez un dépôt GitHub **privé** contenant ce dossier.
-2. Settings > Secrets and variables > Actions > New secret : `SUPABASE_DB_URL` (Supabase > Project Settings > Database > Connection string, mode « Session pooler », avec votre mot de passe de base).
-3. Onglet Actions > « Sauvegarde base de données » > Run workflow, vérifiez qu'un fichier `backup.dump` est produit. Restauration : `pg_restore --no-owner -d "<url>" backup.dump`.
-4. Les offres payantes de Supabase ajoutent des sauvegardes quotidiennes et la restauration à un instant donné.
+### 5. Sauvegarde avant migration
+Le projet vérifié est sur le Free Plan, qui n’inclut pas les sauvegardes de projet. Aucune sauvegarde automatique n’est configurée ici. Avant toute migration, créez une sauvegarde PostgreSQL externe avec `pg_dump` depuis une machine de confiance. Récupérez l’hôte, le port, le nom de base et l’utilisateur dans Supabase > Connect ; n’incluez pas le mot de passe dans la commande afin que `pg_dump` le demande interactivement.
+
+Exemple (remplacez les valeurs et stockez le fichier hors du dépôt, dans un emplacement protégé) :
+
+```powershell
+pg_dump --format=custom --file="D:\SupabaseBackups\dashboard-stock.dump" "host=<HOST> port=<PORT> dbname=postgres user=<USER> sslmode=require"
+pg_restore --list "D:\SupabaseBackups\dashboard-stock.dump"
+```
+
+Vérifiez que le fichier existe et que `pg_restore --list` l’ouvre. Idéalement, testez aussi la restauration dans un projet de test séparé. Ne placez jamais cette sauvegarde dans le dépôt, dans `public/`, ou dans un artefact GitHub. Cette étape n’a pas été exécutée par l’assistant.
 
 ### 6. Points d'attention
 - Les projets Supabase gratuits peuvent être mis en pause après une période sans activité (vérifiez les conditions de l'offre en vigueur). Pour un usage quotidien en production, l'offre payante est recommandée.
-- Les lignes importées sont stockées au format JSON dans `extraction_rows` (blocs de 2 000 lignes).
-- Le journal d'audit est en ajout seul (aucune règle de modification ni de suppression) et lisible par les administrateurs uniquement. Les comptes en consultation peuvent y inscrire leurs exports (un compte consultation ne peut rien d'autre).
+- Les extractions stock sont associées à `owner_id`; leurs lignes sont protégées par RLS selon l’extraction parente. Les nouveaux imports REC/EXP sont enregistrés dans `logistics_imports`.
+- Le deuxième script de migration attribue les extractions stock existantes à l’unique Admin, car l’ancien schéma ne conservait pas l’auteur. Les anciens imports REC/EXP restent disponibles uniquement à l’Admin et leur auteur n’est pas déductible.
+- L’invitation d’un compte depuis l’application exige le déploiement de l’Edge Function ci-dessus. Les comptes reçoivent un e-mail d’invitation et le rôle User ; leur suppression n’est pas proposée afin de préserver leurs historiques.
+- Le journal d'audit est en ajout seul et lisible par les administrateurs uniquement.
 
 ### 7. Liste de contrôle avant de déclarer le site « en ligne »
 Cochez chaque ligne **sur le vrai site**, depuis un second ordinateur :
 - [ ] L'adresse https://… s'ouvre sans avertissement de certificat et affiche l'écran de connexion (et rien d'autre sans connexion).
 - [ ] Connexion administrateur : import d'un fichier Excel, l'extraction apparaît dans l'historique.
 - [ ] Fermer le navigateur, rouvrir, se reconnecter : l'extraction est toujours là.
-- [ ] Sur un autre ordinateur, avec un autre compte : mêmes extractions et mêmes paramètres.
-- [ ] Compte consultation : import, suppression, paramètres désactivés ; pas de page « Journal d'audit ».
+- [ ] User : ses propres extractions/imports uniquement ; les lectures directes des données d’un autre compte sont bloquées par RLS.
+- [ ] Admin : historique global avec auteur visible, gestion des rôles et fonctions d’administration.
+- [ ] Compte User : import Stock/REC/EXP et analyses personnelles ; paramètres et suppression réservés à Admin.
+- [ ] Mot de passe oublié : l’e-mail redirige vers le sous-chemin GitHub Pages ; un lien expiré est clairement signalé.
 - [ ] Dans Supabase > Table editor, `audit_log` contient vos opérations.
 - [ ] Sans connexion, l'appel direct à l'API REST (`<URL>/rest/v1/extractions`) renvoie une erreur ou une liste vide.
 - [ ] Le workflow de sauvegarde produit un fichier non vide.
-- [ ] Les chiffres du premier fichier importé correspondent à la version Claude (stock réel, forfait 300, taux officiel).
+- [ ] Les chiffres du premier fichier importé correspondent à la version actuelle (stock réel, forfait 300, taux officiel).

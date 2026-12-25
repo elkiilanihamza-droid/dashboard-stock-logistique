@@ -1,5 +1,9 @@
--- Dashboard Analytics Stock : schéma Supabase (PostgreSQL) avec sécurité par ligne (RLS)
--- À exécuter une seule fois : Supabase > SQL Editor > New query > coller > Run.
+-- SCHÉMA HISTORIQUE NON COMPATIBLE avec la version actuelle de l’application.
+-- Il utilise extraction_rows, tandis que le backend actuel attend stock_details
+-- et le schéma existant des extractions. Ne pas exécuter sur le projet en production.
+-- Pour le projet existant, utiliser 01_migration_existing_project.sql puis
+-- 02_migration_private_histories.sql après sauvegarde et configuration de l’Admin.
+-- Le reste de ce fichier est conservé uniquement pour les anciennes installations.
 -- Rôles : 'admin' (import, paramètres, suppression, restauration, journal d'audit) et 'viewer' (consultation).
 
 create table if not exists public.profiles (

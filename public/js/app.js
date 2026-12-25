@@ -24,7 +24,7 @@
   const CFG_KEY = 'pilotage_stock_config_v1';
   const waitNull = ms => new Promise(r => setTimeout(() => r(null), ms));
   const Store = {
-    mode: 'local', db: null, canWrite: true, idb: null,
+    mode: 'local', db: null, canWrite: true, canImport: true, isAdmin: true, idb: null,
     async init() {
       if (window.PILOTAGE_BACKEND) { await window.PILOTAGE_BACKEND.init(Store, Audit, E); return; }
       let dbn = null;
@@ -120,9 +120,11 @@
   const cfgDiff = (a, b) => { if (!a) return 'Paramètres enregistrés'; const k = Object.keys(b).filter(x => JSON.stringify(a[x]) !== JSON.stringify(b[x])); return k.length ? 'Champs modifiés : ' + k.join(', ') : 'Enregistrement sans changement'; };
 
   /* -------------------------------- état ------------------------------- */
-  const state = { config: E.defaultConfig(), filter: E.emptyFilter(), cur: null, history: [], imp: null, sim: { per: 24, n: 1 }, tab: {}, compare: { a: null, b: null }, charts: [], tables: {}, expFilter: 'Tous', page: 'dashboard' };
+  const state = { config: E.defaultConfig(), filter: E.emptyFilter(), cur: null, history: [], imp: null, sim: { per: 24, n: 1 }, tab: {}, compare: { a: null, b: null }, charts: [], tables: {}, expFilter: 'Tous', page: 'import' };
 
   const PAGES = [
+    { id: 'import', label: 'Importation des fichiers', ico: '⇪' },
+    { id: 'import-stock', label: 'Import Stock Excel', ico: '▤' },
     { id: 'dashboard', label: 'Dashboard général', ico: '◧', needs: true },
     { id: 'stock', label: 'Stock global', ico: '☰', needs: true },
     { id: 'contenants', label: 'Analyse des contenants', ico: '▣', needs: true },
@@ -137,8 +139,8 @@
     { id: 'alertes', label: 'Centre d\'alertes', ico: '◉', needs: true },
     { id: 'logistique', label: 'KPI Logistique', ico: '▥' },
     { id: 'historique', label: 'Historique', ico: '↺' },
-    { id: 'import', label: 'Importation Excel', ico: '⇪' },
     { id: 'journal', label: 'Journal d\'audit', ico: '✎', admin: true },
+    { id: 'utilisateurs', label: 'Gestion des utilisateurs', ico: '♙', admin: true },
     { id: 'parametres', label: 'Paramètres', ico: '⚙' }
   ];
 
@@ -448,20 +450,21 @@
   }
   function buildTopActions() {
     const H = state.history.slice().sort((a, b) => b.summary.date.localeCompare(a.summary.date) || b.created - a.created);
-    const mode = Store.mode === 'shared' ? (Store.canWrite ? 'Base partagée · édition' : 'Base partagée · consultation') : 'Mode local (ce navigateur)';
-    $('#topActions').innerHTML = '<span class="pill ' + (Store.mode === 'shared' ? 'ok' : 'avertissement') + '" title="' + (Store.mode === 'shared' ? 'Les données sont conservées dans la base de la plateforme et visibles depuis tous les ordinateurs autorisés.' : 'La base partagée n\'est pas disponible : les données restent dans ce navigateur.') + '">' + mode + '</span>' +
-      (H.length ? '<label class="small muted">Extraction <select id="extSel">' + H.map(h => '<option value="' + h.id + '"' + (state.cur && state.cur.id === h.id ? ' selected' : '') + '>' + fdate(h.summary.date) + ' – ' + esc(h.summary.fileName) + '</option>').join('') + '</select></label>' : '');
-    const sel = $('#extSel'); if (sel) sel.onchange = () => openEntry(sel.value, true);
-    if (window.PILOTAGE_BACKEND && window.PILOTAGE_BACKEND.signOut) { const who = window.PILOTAGE_BACKEND.who ? window.PILOTAGE_BACKEND.who() : ''; $('#topActions').insertAdjacentHTML('beforeend', '<span class="small muted">' + esc(who) + '</span><button id="btnOut">Se déconnecter</button>'); $('#btnOut').onclick = () => window.PILOTAGE_BACKEND.signOut(); }
+    const mode = Store.mode === 'shared' ? (Store.isAdmin ? 'Supabase · Admin' : 'Supabase · User') : 'Mode local (ce navigateur)';
+    $('#topActions').innerHTML = '<span class="pill ' + (Store.mode === 'shared' ? 'ok' : 'avertissement') + '" title="' + (Store.mode === 'shared' ? 'Données Supabase protégées par compte ; l’administrateur dispose d’un accès global.' : 'La base partagée n\'est pas disponible : les données restent dans ce navigateur.') + '">' + mode + '</span>' +
+      (H.length ? '<label class="small muted">Extraction <select id="extSel"><option value=""' + (!state.cur ? ' selected' : '') + '>Choisir dans l’historique…</option>' + H.map(h => '<option value="' + esc(h.id) + '"' + (state.cur && state.cur.id === h.id ? ' selected' : '') + '>' + fdate(h.summary.date) + ' – ' + esc(h.summary.fileName) + '</option>').join('') + '</select></label>' : '');
+    const sel = $('#extSel'); if (sel) sel.onchange = () => { if (sel.value) openEntry(sel.value, true); };
+    if (window.PILOTAGE_BACKEND && window.PILOTAGE_BACKEND.signOut) { const who = window.PILOTAGE_BACKEND.who ? window.PILOTAGE_BACKEND.who() : ''; $('#topActions').insertAdjacentHTML('beforeend', '<span class="small muted">' + esc(who) + '</span><button id="btnOut">Se déconnecter</button>'); $('#btnOut').onclick = async () => { try { await window.PILOTAGE_BACKEND.signOut(); } catch (e) { toast('Déconnexion impossible : ' + (e && e.message || e)); } }; }
   }
   function go() {
-    const id = (location.hash || '#dashboard').slice(1); const p = PAGES.find(x => x.id === id) || PAGES[0];
+    const id = (location.hash || '#import').slice(1); const p = PAGES.find(x => x.id === id) || PAGES[0];
+    if (state.page === 'logistique' && p.id !== 'logistique' && window.LogiUI && window.LogiUI.destroy) window.LogiUI.destroy();
     state.page = p.id; $('#pageTitle').textContent = p.label; killCharts(); buildNav(); buildTopActions();
     if (state.cur && p.id !== 'alertes') computeAlerts().then(() => { if (state.page !== 'alertes') buildNav(); }, () => {});
     const v = $('#view');
-    if (p.admin && !Store.canWrite) { v.innerHTML = '<div class="card empty"><h2>Accès réservé</h2><p>Le journal d\'audit est réservé aux administrateurs (comptes en édition).</p></div>'; return; }
-    if (p.needs && !state.cur) { v.innerHTML = '<div class="card empty"><h2>Aucune extraction chargée</h2><p>Importez un fichier Excel d\'extraction de stock pour commencer l\'analyse.</p><button class="primary" id="goImport">Importer un fichier Excel</button></div>'; $('#goImport').onclick = () => { location.hash = 'import'; }; return; }
-    ({ logistique: v => window.LogiUI.render(v), dashboard: pDashboard, import: pImport, stock: pStock, contenants: pContenants, blocage: pBlocage, occupation: pOccupation, emplacements: pEmplacements, familles: pFamilles, palettes: pPalettes, peremption: pPeremption, simulateur: pSimulateur, anomalies: pAnomalies, historique: pHistorique, parametres: pParametres, alertes: pAlertes, journal: pJournal })[p.id](v);
+    if (p.admin && !Store.canWrite) { v.innerHTML = '<div class="card empty"><h2>Accès réservé</h2><p>Cette fonctionnalité est réservée aux administrateurs.</p></div>'; return; }
+    if (p.needs && !state.cur) { v.innerHTML = '<div class="card empty"><h2>Aucune extraction sélectionnée</h2><p>Ouvrez une extraction depuis votre historique pour lancer les analyses.</p><button class="primary" id="goImport">Importer un fichier Stock Excel</button> <button id="goHistory">Choisir dans l’historique</button></div>'; $('#goImport').onclick = () => { location.hash = 'import-stock'; }; $('#goHistory').onclick = () => { location.hash = 'historique'; }; return; }
+    ({ import: pImportHome, 'import-stock': pImport, logistique: v => window.LogiUI.render(v), dashboard: pDashboard, stock: pStock, contenants: pContenants, blocage: pBlocage, occupation: pOccupation, emplacements: pEmplacements, familles: pFamilles, palettes: pPalettes, peremption: pPeremption, simulateur: pSimulateur, anomalies: pAnomalies, historique: pHistorique, parametres: pParametres, alertes: pAlertes, journal: pJournal, utilisateurs: pUtilisateurs })[p.id](v);
     window.scrollTo(0, 0);
   }
   function tabs(v, id, list, render) {
@@ -538,6 +541,18 @@
   }
 
   /* ------------------------------ IMPORTATION ------------------------------ */
+  function pImportHome(v) {
+    v.innerHTML = '<div class="card"><h2>Importation des fichiers</h2><p class="muted">Choisissez le type de fichier à traiter. Vos analyses restent disponibles dans votre historique pendant la navigation.</p><div class="grid cols2">' +
+      '<div class="card"><h3>Stock Excel</h3><p>Importer un fichier de stock et lancer ses analyses.</p><button class="primary" id="homeStock">Importer Stock Excel</button></div>' +
+      '<div class="card"><h3>REC · Réceptions</h3><p>Importer et consulter les indicateurs des réceptions.</p><button class="primary" id="homeRec">Importer un fichier REC</button></div>' +
+      '<div class="card"><h3>EXP · Expéditions</h3><p>Importer et consulter les indicateurs des expéditions.</p><button class="primary" id="homeExp">Importer un fichier EXP</button></div>' +
+      '<div class="card"><h3>Historique</h3><p>Consulter vos extractions conservées' + (Store.isAdmin ? ' et celles de tous les utilisateurs' : '') + ', puis choisir laquelle ouvrir.</p><button id="homeHistory">Accéder à l’historique</button></div></div></div>';
+    $('#homeStock').onclick = () => { location.hash = 'import-stock'; };
+    $('#homeRec').onclick = () => window.LogiUI.open('REC');
+    $('#homeExp').onclick = () => window.LogiUI.open('EXP');
+    $('#homeHistory').onclick = () => { location.hash = 'historique'; };
+  }
+
   function pImport(v) {
     v.innerHTML = '<div class="card"><h2>1. Choisir le fichier Excel (.xlsx / .xls)</h2><div class="drop" id="drop"><p><b>Glissez le fichier ici</b> ou cliquez pour parcourir</p><p class="muted small">Le fichier est lu localement dans votre navigateur ; rien n\'est envoyé sur un serveur.</p><input type="file" id="file" accept=".xlsx,.xls,.xlsm" hidden></div></div><div id="impBody"></div>';
     const drop = $('#drop'), f = $('#file');
@@ -581,7 +596,7 @@
       '<div class="card"><h2>4. Rapport de validation</h2>' + (im.val.issues.length ? '<ul class="issues">' + im.val.issues.map(i => '<li><span class="pill ' + i.severity + '">' + i.severity + '</span> ' + esc(i.message) + '</li>').join('') + '</ul>' : '<p class="check-ok">✔ Aucune anomalie détectée dans les colonnes et formats.</p>') +
       '<div class="stat-row">' + Object.keys(im.val.stats.statuts).map(k => '<div class="st"><b>' + fmt(im.val.stats.statuts[k]) + '</b>statut : ' + esc(k) + '</div>').join('') + '</div>' +
       '<p class="muted small">Aucune donnée manquante n\'est remplacée par une valeur inventée.</p></div>' +
-      '<div class="card"><h2>5. Lancer l\'analyse</h2><div class="row"><label>Date de l\'extraction <input type="date" id="extDate" value="' + im.date + '"></label><button class="primary" id="btnRun"' + (im.val.blocking || !Store.canWrite ? ' disabled' : '') + '>Calculer et enregistrer dans l\'historique</button>' + (im.val.blocking ? '<span class="check-ko">Associez les colonnes obligatoires (*) pour continuer.</span>' : '') + (!Store.canWrite ? '<span class="check-ko">Accès en consultation : l\'import est réservé aux éditeurs.</span>' : '') + '</div><p class="muted small">Chaque extraction est conservée dans l\'historique ; une ancienne extraction n\'est jamais écrasée sans votre confirmation.</p></div>';
+      '<div class="card"><h2>5. Lancer l\'analyse</h2><div class="row"><label>Date de l\'extraction <input type="date" id="extDate" value="' + im.date + '"></label><button class="primary" id="btnRun"' + (im.val.blocking || !Store.canImport ? ' disabled' : '') + '>Calculer et enregistrer dans l\'historique</button>' + (im.val.blocking ? '<span class="check-ko">Associez les colonnes obligatoires (*) pour continuer.</span>' : '') + (!Store.canImport ? '<span class="check-ko">Votre compte ne peut pas importer de fichiers.</span>' : '') + '</div><p class="muted small">Chaque extraction est conservée dans l\'historique ; une ancienne extraction n\'est jamais écrasée sans votre confirmation.</p></div>';
     $('#selSheet').onchange = e => { const s = state.imp.sheets.find(x => x.name === e.target.value); im.sheet = s.name; im.headerRow = s.h; recomputeImport(true); renderImport(); };
     $('#hdrRow').onchange = e => { im.headerRow = Math.max(0, (+e.target.value || 1) - 1); recomputeImport(true); renderImport(); };
     $('#btnRedetect').onclick = () => { recomputeImport(true); renderImport(); };
@@ -591,14 +606,14 @@
   }
   async function runAnalysis() {
     const im = state.imp;
-    if (!Store.canWrite) { toast('Votre accès est en consultation : seul un éditeur peut importer.'); return; }
+    if (!Store.canImport) { toast('Votre compte ne peut pas importer de fichiers.'); return; }
     const btn = $('#btnRun'); if (btn) { btn.disabled = true; btn.textContent = 'Calcul et enregistrement…'; }
     try {
       const res = E.analyze(im.records, im.mapping, state.config);
       const summary = E.makeSummary(res, im.fileName, im.date);
       const dup = state.history.find(h => h.summary.fileName === im.fileName && h.summary.date === im.date);
       let id = 'x' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-      if (dup && await askConfirm('Une extraction « ' + im.fileName + ' » du ' + fdate(im.date) + ' existe déjà dans l\'historique.', 'Remplacer', 'Conserver les deux')) id = dup.id;
+      if (dup && Store.canWrite && await askConfirm('Une extraction « ' + im.fileName + ' » du ' + fdate(im.date) + ' existe déjà dans l\'historique.', 'Remplacer', 'Conserver les deux')) id = dup.id;
       const entry = { id, created: Date.now(), summary, mapping: im.mapping, config: state.config, refDate: res.refDate, first: im.first };
       let saved = true;
       try { await Store.put(entry, im.dataRows); state.history = await Store.list(); (snapCache.delete(id), profCache.clear(), (state.alertsRes = null)); }
@@ -914,6 +929,41 @@
   }
 
   /* ------------------------------ JOURNAL D'AUDIT ------------------------------ */
+  async function pUtilisateurs(v) {
+    v.innerHTML = '<div class="card"><h2>Gestion des utilisateurs</h2><p class="muted">Vous pouvez inviter un nouveau compte User et modifier les rôles existants. La suppression de comptes est volontairement indisponible pour éviter de supprimer leurs extractions.</p>' +
+      '<form id="inviteForm" class="row"><label class="f"><span>Adresse e-mail</span><input id="inviteEmail" type="email" autocomplete="email" required></label><label class="f"><span>Nom (facultatif)</span><input id="inviteName" maxlength="120"></label><button class="primary" id="inviteButton">Inviter un utilisateur</button></form><p id="inviteMsg" class="small" role="status"></p>' +
+      '<div id="userList" class="empty">Chargement des comptes…</div></div>';
+    const host = $('#userList');
+    $('#inviteForm').onsubmit = async ev => {
+      ev.preventDefault();
+      const button = $('#inviteButton'), msg = $('#inviteMsg'), email = $('#inviteEmail').value, name = $('#inviteName').value;
+      button.disabled = true; msg.textContent = '';
+      try {
+        const invited = await window.PILOTAGE_BACKEND.inviteUser(email, name);
+        if (!v.isConnected) return;
+        toast('Invitation envoyée à ' + invited.email + '.');
+        await pUtilisateurs(v);
+      } catch (e) { msg.textContent = 'Invitation impossible : ' + (e && e.message || e); }
+      finally { if (button.isConnected) button.disabled = false; }
+    };
+    let users;
+    try { users = await window.PILOTAGE_BACKEND.listUsers(); }
+    catch (e) { host.innerHTML = '<div class="note bad">Lecture des utilisateurs impossible : ' + esc(e && e.message || e) + '</div>'; return; }
+    if (!host.isConnected) return;
+    host.innerHTML = '<div class="tbl-wrap"><table class="t"><thead><tr><th>Compte</th><th>Adresse e-mail</th><th>Rôle</th><th>Action</th></tr></thead><tbody>' + users.map(u =>
+      '<tr><td>' + esc(u.full_name || u.email || 'Utilisateur') + (u.id === window.PILOTAGE_BACKEND.userId() ? ' (vous)' : '') + '</td><td>' + esc(u.email || '—') + '</td><td><select data-role="' + esc(u.id) + '"' + (u.id === window.PILOTAGE_BACKEND.userId() ? ' disabled' : '') + '><option value="user"' + (u.role !== 'admin' ? ' selected' : '') + '>User</option><option value="admin"' + (u.role === 'admin' ? ' selected' : '') + '>Admin</option></select></td><td><button data-save-role="' + esc(u.id) + '"' + (u.id === window.PILOTAGE_BACKEND.userId() ? ' disabled' : '') + '>Enregistrer</button></td></tr>'
+    ).join('') + '</tbody></table></div><p id="userMsg" class="small" aria-live="polite"></p>';
+    host.querySelectorAll('[data-save-role]').forEach(button => {
+      button.onclick = async () => {
+        const id = button.dataset.saveRole, select = host.querySelector('[data-role="' + id + '"]'), msg = $('#userMsg');
+        button.disabled = true; msg.textContent = '';
+        try { await window.PILOTAGE_BACKEND.setUserRole(id, select.value); msg.textContent = 'Rôle mis à jour.'; }
+        catch (e) { msg.textContent = 'Modification impossible : ' + (e && e.message || e); }
+        finally { button.disabled = false; }
+      };
+    });
+  }
+
   async function pJournal(v) {
     v.innerHTML = '<div class="empty">Lecture du journal…</div>';
     let rows; try { rows = await Audit.list(); } catch (e) { v.innerHTML = '<div class="note bad">Lecture du journal impossible : ' + esc(e && e.message || e) + '</div>'; return; }
@@ -945,7 +995,7 @@
   function pHistorique(v) {
     const H = state.history.slice().sort((a, b) => b.summary.date.localeCompare(a.summary.date) || b.created - a.created);
     if (!H.length) { v.innerHTML = '<div class="card empty"><h2>Historique vide</h2><p>Chaque fichier importé est conservé ici avec son analyse.</p></div><div class="card" id="bkp"></div>'; renderBackup($('#bkp')); return; }
-    const cols = [{ key: 'date', label: 'Date', val: h => h.summary.date, html: h => fdate(h.summary.date) }, { key: 'f', label: 'Fichier', val: h => h.summary.fileName }, { key: 'l', label: 'Lignes', num: true, val: h => h.summary.lignes },
+    const cols = [{ key: 'date', label: 'Date', val: h => h.summary.date, html: h => fdate(h.summary.date) }, { key: 'f', label: 'Fichier', val: h => h.summary.fileName }, ...(Store.isAdmin ? [{ key: 'owner', label: 'Utilisateur', val: h => h.ownerName || 'Non identifié' }] : []), { key: 'l', label: 'Lignes', num: true, val: h => h.summary.lignes },
       { key: 'a', label: 'Articles', num: true, val: h => h.summary.articles }, { key: 'c', label: 'Contenants', num: true, val: h => h.summary.contenants }, { key: 'p', label: 'Palettes', num: true, val: h => h.summary.palettes },
       { key: 'fo', label: 'Forfait', num: true, val: h => h.summary.forfait }, { key: 'o', label: 'Occupation ajustée', num: true, val: h => h.summary.occupationAjustee }, { key: 't', label: 'Taux officiel', num: true, val: h => h.summary.tauxOfficiel, html: h => pct(h.summary.tauxOfficiel) },
       { key: 'r', label: 'Capacité restante', num: true, val: h => h.summary.capaciteRestante },
@@ -1040,7 +1090,7 @@
       '<div class="grid cols2"><div class="card"><h2>Types de contenants</h2><label class="f"><span>Règles de correspondance (motif = type)</span><textarea id="cCt" rows="5" placeholder="EUR* = EUR&#10;UK* = UK&#10;MP* = MP&#10;HG* = HG">' + esc((c.containerTypeRules || []).map(r => (r.mode === 'contains' ? '*' + r.match + '*' : (r.mode === 'exact' ? r.match : r.match + '*')) + ' = ' + r.type).join('\n')) + '</textarea><small>« EUR* » = le code contenant commence par EUR ; « *EUR* » = contient ; « EUR001 » = code exact. Sans règle (ni colonne de type), le type reste « Non identifié ». Un type nommé EUR ou UK sert aussi à identifier les palettes Euro / UK.</small></label></div>' +
       '<div class="card"><h2>Types de blocage</h2><label class="f"><span>Valeurs signifiant « sans blocage » (une par ligne)</span><textarea id="cNb" rows="3">' + esc((c.noBlockValues || []).join('\n')) + '</textarea><small>Les types de blocage sont lus tels quels dans la colonne « Type de blocage ». Une cellule vide est classée « Non renseigné ». Les valeurs listées ici sont classées « Sans blocage » et ne comptent pas comme palettes bloquées.</small></label></div></div>' +
       '<div class="card"><h2>Seuils du centre d\'alertes</h2><div class="row"><label class="f"><span>Hausse des palettes bloquées : min. palettes</span><input type="number" id="cA2" value="' + c.alerts.blockedIncreaseMin + '" style="width:90px"></label><label class="f"><span>et min. %</span><input type="number" id="cA1" value="' + c.alerts.blockedIncreasePct + '" style="width:90px"></label></div><div class="row"><label class="f"><span>Variation de stock : min. palettes</span><input type="number" id="cA4" value="' + c.alerts.stockChangeMin + '" style="width:90px"></label><label class="f"><span>et min. %</span><input type="number" id="cA3" value="' + c.alerts.stockChangePct + '" style="width:90px"></label></div><small class="muted">Les seuils d\'occupation (90 / 95 / 100 %) sont réglés dans « Capacité et calcul officiel ».</small></div>' +
-      '<div class="card"><h2>Stockage et accès</h2><p>' + (Store.mode === 'shared' ? 'Données conservées dans la <b>base partagée</b> de la plateforme : tous les ordinateurs autorisés voient les mêmes extractions et paramètres.' : 'Base partagée indisponible dans cette vue : données conservées dans <b>ce navigateur</b> uniquement.') + '</p><p class="muted small">Votre rôle : <b>' + (Store.canWrite ? 'édition (import, paramètres, suppression, restauration)' : 'consultation (lecture seule)') + '</b>. L\'accès à la plateforme est géré par le partage de la page : ajoutez des personnes en édition pour les administrateurs, en lecture pour la consultation.</p></div>' +
+      '<div class="card"><h2>Stockage et accès</h2><p>' + (Store.mode === 'shared' ? 'Données conservées dans la <b>base Supabase</b> : les extractions sont privées par compte, sauf pour l’administrateur.' : 'Base partagée indisponible dans cette vue : données conservées dans <b>ce navigateur</b> uniquement.') + '</p><p class="muted small">Votre rôle : <b>' + (Store.isAdmin ? 'Admin (accès global et gestion)' : 'User (imports et analyses personnels)') + '</b>. La gestion des comptes et des rôles est réservée à l’administrateur.</p></div>' +
       '<div class="row"><button class="primary" id="saveCfg">Enregistrer et recalculer</button><button id="resetCfg" class="danger">Rétablir les valeurs du cahier des charges</button></div>';
     $('#saveCfg').onclick = saveSettings;
     if (!Store.canWrite) { $$('input,select,textarea', v).forEach(x => { x.disabled = true; }); $('#saveCfg').disabled = true; $('#resetCfg').disabled = true; v.insertAdjacentHTML('afterbegin', '<div class="note">Accès en consultation : les paramètres sont affichés en lecture seule.</div>'); }
@@ -1092,10 +1142,25 @@
     let tt; const retheme = () => { clearTimeout(tt); tt = setTimeout(go, 150); };
     try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', retheme); new MutationObserver(retheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] }); } catch (e) { /* ignoré */ }
     $('#view').innerHTML = '<div class="empty">Connexion à la base de données…</div>';
-    await Store.init();
-    state.config = await Store.loadConfig(); cfgSnap = JSON.parse(JSON.stringify(state.config));
-    try { state.history = await Store.list(); await ensureCur(); } catch (e) { console.error(e); toast('Historique indisponible : ' + (e && e.message || e)); }
-    go();
+    try {
+      await Store.init();
+      state.config = await Store.loadConfig(); cfgSnap = JSON.parse(JSON.stringify(state.config));
+      state.history = await Store.list();
+      if (window.PILOTAGE_BACKEND && window.PILOTAGE_BACKEND.justSignedIn()) location.hash = 'import';
+      go();
+    } catch (e) {
+      console.error('Initialisation du tableau de bord impossible', e);
+      const detail = String(e && e.message || e);
+      const schemaHint = /owner_id.*does not exist|logistics_imports.*does not exist|column .* does not exist/i.test(detail)
+        ? ' Le schéma Supabase doit être mis à jour avant cette version : vérifiez les migrations 01 puis 02 dans le dossier supabase/.'
+        : '';
+      $('#view').innerHTML = '<div class="card"><h2>Chargement impossible</h2><p id="startupError">' + esc(detail + schemaHint) + '</p><p class="muted">Vérifiez votre connexion réseau, la disponibilité de Supabase et la configuration du site. Si ce poste est géré par votre entreprise, contactez son support informatique ; cette page ne contourne aucune restriction.</p><button id="retryApp">Réessayer</button> <button id="errorSignout">Se déconnecter</button></div>';
+      $('#retryApp').onclick = () => location.reload();
+      $('#errorSignout').onclick = async () => {
+        try { await window.PILOTAGE_BACKEND.signOut(); }
+        catch (logoutError) { $('#startupError').textContent = 'Déconnexion impossible : ' + (logoutError && logoutError.message || logoutError); }
+      };
+    }
   }
   window.PilotageStock = { state, E };
   init();

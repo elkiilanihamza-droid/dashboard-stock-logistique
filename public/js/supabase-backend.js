@@ -125,6 +125,29 @@
       if (owner !== session.user.id && (!profile || profile.role !== 'admin')) throw new Error('Accès réservé à l’administrateur.');
       return window.LogisticsSupabaseStore.create(sb, owner, { readOnly: owner !== session.user.id });
     },
+    async listKpiSources() {
+      if (!sb || !session) throw new Error('Connexion Supabase requise.');
+      const extractions = need(await sb.from('extractions')
+        .select('id,extraction_date,file_name,total_rows,total_palets,occupied_locations,occupancy_rate,metadata,status')
+        .order('extraction_date', { ascending: false }).limit(100), 'Lecture des sources KPI stock');
+      const configRow = need(await sb.from('settings').select('value').eq('key', 'config').maybeSingle(),
+        'Lecture de la configuration KPI');
+      let latestStockRows = [];
+      if (extractions && extractions[0] && extractions[0].id) {
+        for (let from = 0; ; from += CHUNK_ROWS) {
+          const batch = need(await sb.from('stock_details').select('raw_data,emplacement,produit,description,type_produit,status,quantite,unite,reception,date_limite,lot,type_blocage,contenant,date_reception')
+            .eq('extraction_id', extractions[0].id).order('id').range(from, from + CHUNK_ROWS - 1),
+            'Lecture détaillée KPI stock');
+          latestStockRows.push(...batch);
+          if (batch.length < CHUNK_ROWS) break;
+        }
+      }
+      return {
+        extractions: extractions || [],
+        config: configRow ? configRow.value : null,
+        latestStockRows
+      };
+    },
     justSignedIn() { return freshLogin; },
     async signOut() { const { error } = await sb.auth.signOut(); if (error) throw error; location.reload(); },
     async listUsers() {

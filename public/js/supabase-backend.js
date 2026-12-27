@@ -119,11 +119,29 @@
   window.PILOTAGE_BACKEND = {
     who() { return profile ? (profile.email || '') + ' (' + (profile.role === 'admin' ? 'Admin' : 'User') + ')' : ''; },
     userId() { return session && session.user.id; },
+    createLogisticsStore(ownerId) {
+      if (!sb || !session || !window.LogisticsSupabaseStore) throw new Error('Stockage logistique Supabase indisponible.');
+      const owner = ownerId || session.user.id;
+      if (owner !== session.user.id && (!profile || profile.role !== 'admin')) throw new Error('Accès réservé à l’administrateur.');
+      return window.LogisticsSupabaseStore.create(sb, owner, { readOnly: owner !== session.user.id });
+    },
     justSignedIn() { return freshLogin; },
     async signOut() { const { error } = await sb.auth.signOut(); if (error) throw error; location.reload(); },
     async listUsers() {
       if (!profile || profile.role !== 'admin') throw new Error('Accès réservé à l’administrateur.');
       return need(await sb.from('profiles').select('id,email,full_name,username,role').order('email'), 'Lecture des comptes');
+    },
+    async listLogisticsOwners() {
+      if (!profile || profile.role !== 'admin') throw new Error('Accès réservé à l’administrateur.');
+      const owners = [], pageSize = 500;
+      for (let from = 0; ; from += pageSize) {
+        const batch = need(await sb.from('profiles').select('id,email,full_name').order('id')
+          .range(from, from + pageSize - 1), 'Lecture des propriétaires logistiques');
+        owners.push(...batch);
+        if (batch.length < pageSize) break;
+      }
+      if (!owners.some(owner => owner.id === session.user.id)) throw new Error('Votre profil ne figure pas dans la liste des propriétaires.');
+      return owners;
     },
     async inviteUser(email, fullName, username) {
       if (!profile || profile.role !== 'admin') throw new Error('Accès réservé à l’administrateur.');

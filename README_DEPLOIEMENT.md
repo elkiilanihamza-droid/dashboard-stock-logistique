@@ -28,6 +28,8 @@ Le navigateur ne contient que l'URL du projet et la clé publique « anon ». El
    Les fonctions utilisent les variables Supabase côté serveur ; la clé `service_role` doit rester dans l’environnement Supabase et ne jamais être ajoutée à GitHub ou au navigateur. `APP_SITE_URL` est facultative ; si elle est définie, autorisez-la aussi dans Redirect URLs. Sans fonction déployée, l’invitation d’utilisateurs depuis le site n’est pas disponible.
 6. Une fois le champ ajouté, l’Admin doit attribuer un nom d’utilisateur distinct à chaque compte existant dans « Gestion des utilisateurs », tout en restant connecté. Les nouveaux comptes invités reçoivent le rôle `user` et le nom indiqué dans le formulaire. La connexion utilise le nom d’utilisateur ; la récupération du mot de passe continue d’utiliser l’adresse e-mail liée au compte.
 
+7. Pour l'intégration logistique, validez d'abord `supabase/04_logistics_workspace.sql` puis `supabase/05_logistics_atomic_save.sql` sur une branche Supabase de test. Si une ancienne version de 04 a déjà été appliquée, validez aussi `supabase/06_logistics_admin_read_only.sql`. Ces migrations ajoutent un espace par compte sans modifier les anciennes extractions. Ne les appliquez en production qu'après une sauvegarde récente vérifiée et les tests de bout en bout.
+
 ### 2. Renseigner la configuration
 Dans `public/js/config.js` : `SUPABASE_URL` et `SUPABASE_ANON_KEY` (Project Settings > API : « Project URL » et clé **anon public**).
 
@@ -43,7 +45,9 @@ Dans **Authentication > URL Configuration > Redirect URLs**, autorisez `https://
 La migration ne supprime pas les extractions existantes. Comme l’ancien schéma ne mémorisait pas leur auteur, elles sont attribuées à l’Admin indiqué. Les anciens imports REC/EXP restent conservés dans `settings`, lisibles uniquement par Admin, avec auteur inconnu.
 
 ### 5. Sauvegarde avant migration
-Le projet vérifié est sur le Free Plan, qui n’inclut pas les sauvegardes de projet. Aucune sauvegarde automatique n’est configurée ici. Avant toute migration, créez une sauvegarde PostgreSQL externe avec `pg_dump` depuis une machine de confiance. Récupérez l’hôte, le port, le nom de base et l’utilisateur dans Supabase > Connect ; n’incluez pas le mot de passe dans la commande afin que `pg_dump` le demande interactivement.
+Avant toute migration, vérifiez qu'une sauvegarde récente de la base est disponible et récupérable. Une sauvegarde de base n'inclut pas les objets Supabase Storage : sauvegardez-les séparément s'ils sont utilisés. Un changement de plan ne prouve pas à lui seul qu'une restauration a été vérifiée.
+
+Vous pouvez aussi créer une sauvegarde PostgreSQL externe avec `pg_dump` depuis une machine de confiance. Récupérez l’hôte, le port, le nom de base et l’utilisateur dans Supabase > Connect ; n’incluez pas le mot de passe dans la commande afin que `pg_dump` le demande interactivement.
 
 Exemple (remplacez les valeurs et stockez le fichier hors du dépôt, dans un emplacement protégé) :
 
@@ -53,6 +57,8 @@ pg_restore --list "D:\SupabaseBackups\dashboard-stock.dump"
 ```
 
 Vérifiez que le fichier existe et que `pg_restore --list` l’ouvre. Idéalement, testez aussi la restauration dans un projet de test séparé. Ne placez jamais cette sauvegarde dans le dépôt, dans `public/`, ou dans un artefact GitHub. Cette étape n’a pas été exécutée par l’assistant.
+
+Les données de la version expérimentale stockées dans IndexedDB sur une autre adresse ne sont pas transférées automatiquement vers Supabase. Conservez cette version et ses données tant qu'un transfert explicite n'a pas été effectué et vérifié.
 
 ### 6. Points d'attention
 - Les projets Supabase gratuits peuvent être mis en pause après une période sans activité (vérifiez les conditions de l'offre en vigueur). Pour un usage quotidien en production, l'offre payante est recommandée.

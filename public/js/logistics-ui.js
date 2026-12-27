@@ -331,9 +331,9 @@
     return `<div class="card"><h2>Filtres communs</h2><div class="tbl-tools">
       <label>Client <select id="logiClientFilter">${clientOptions(data.filter.clientId, 'Tous les clients')}</select></label>
       <label>Période <select id="expPeriod">${[['all', 'Toute la période'], ['day', 'Jour'], ['week', 'Semaine'], ['month', 'Mois'], ['custom', 'Période personnalisée']].map(([key, label]) => `<option value="${key}"${data.filter.period === key ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
-      <label>Date de référence <input id="expAnchor" type="date" value="${esc(data.filter.anchor)}"></label>
-      <label>Du <input id="expFrom" type="date" value="${esc(range.from)}"></label>
-      <label>Au <input id="expTo" type="date" value="${esc(range.to)}"></label>
+      <label>Date de référence ${window.FrenchDateField.render('expAnchor', data.filter.anchor, false)}</label>
+      <label>Du ${window.FrenchDateField.render('expFrom', range.from, true)}</label>
+      <label>Au ${window.FrenchDateField.render('expTo', range.to, true)}</label>
       ${shiftFilter}
     </div></div>`;
   }
@@ -352,19 +352,24 @@
       persistFilter();
       render(activePage, host);
     };
-    host.querySelector('#expAnchor').onchange = async event => {
-      data.filter.anchor = event.target.value;
+    window.FrenchDateField.bind(host, 'expAnchor', iso => {
+      if (!iso) return;
+      data.filter.anchor = iso;
       persistFilter();
       render(activePage, host);
-    };
-    for (const field of ['expFrom', 'expTo']) {
-      host.querySelector('#' + field).onchange = async event => {
-        data.filter.period = 'custom';
-        data.filter[field === 'expFrom' ? 'from' : 'to'] = event.target.value;
-        persistFilter();
-        render(activePage, host);
-      };
-    }
+    }, false);
+    window.FrenchDateField.bind(host, 'expFrom', iso => {
+      data.filter.period = 'custom';
+      data.filter.from = iso || '';
+      persistFilter();
+      render(activePage, host);
+    }, true);
+    window.FrenchDateField.bind(host, 'expTo', iso => {
+      data.filter.period = 'custom';
+      data.filter.to = iso || '';
+      persistFilter();
+      render(activePage, host);
+    }, true);
     const shift = host.querySelector('#operationShiftFilter');
     if (shift) shift.onchange = async event => {
       data.filter.shift = event.target.value;
@@ -1669,7 +1674,7 @@
         <div class="card chart-card"><h3>Répartition des sens — nombre de lignes</h3><div class="chart-wrap"><canvas id="movementFlowChart"></canvas></div></div>
         <div class="card chart-card"><h3>Références par catégorie de rotation — ${rotationDenominator} analysées</h3><div class="chart-wrap"><canvas id="rotationShareChart"></canvas></div></div>
       </div>
-      <div class="card"><h3>Importer les mouvements XLS/XLSX</h3>${fileInput('movementFile')}<label>Client de secours si Propriétaire est absent <select id="movementFallback">${clientOptions(data.filter.clientId)}</select></label><div class="tbl-tools"><label>Période couverte du fichier <input id="movementCoverageFrom" type="date"></label><label>au <input id="movementCoverageTo" type="date"></label><label><input id="movementFullCoverage" type="checkbox"> Fichier complet pour cette période</label></div><p class="muted small">Dans les fichiers échantillons fournis, les 30 identifiants « Produit » des mouvements se retrouvent dans la colonne « Produit » du stock. « Code » reste conservé séparément.</p></div>
+      <div class="card"><h3>Importer les mouvements XLS/XLSX</h3>${fileInput('movementFile')}<label>Client de secours si Propriétaire est absent <select id="movementFallback">${clientOptions(data.filter.clientId)}</select></label><div class="tbl-tools"><label>Période couverte du fichier ${window.FrenchDateField.render('movementCoverageFrom', '', true)}</label><label>au ${window.FrenchDateField.render('movementCoverageTo', '', true)}</label><label><input id="movementFullCoverage" type="checkbox"> Fichier complet pour cette période</label></div><p class="muted small">Dans les fichiers échantillons fournis, les 30 identifiants « Produit » des mouvements se retrouvent dans la colonne « Produit » du stock. « Code » reste conservé séparément.</p></div>
       <div class="card"><h3>Filtres et export</h3><label>Types de sortie <select id="movementTypeFilter"><option value="">Tous les types</option>${types.filter(type => outbound.some(row => row.type === type)).map(type => `<option${movementTypeFilter === type ? ' selected' : ''}>${esc(type)}</option>`).join('')}</select></label> ${exportButton('movementExport')}</div>
       <div class="grid kpis">${rotationKpis}</div>
       <div class="card" id="rotationKpiDetails" hidden aria-live="polite"></div>
@@ -1687,6 +1692,8 @@
     mountDoughnutChart('rotationShareChart', rotationCategories.map(([, label]) => label), rotationShareValues, palette);
     bindKpiDetails(host, movementDetails, 'movementKpiDetails');
     bindKpiDetails(host, rotationDetails, 'rotationKpiDetails');
+    window.FrenchDateField.bind(host, 'movementCoverageFrom', null, true);
+    window.FrenchDateField.bind(host, 'movementCoverageTo', null, true);
     host.querySelector('#movementTypeFilter').onchange = event => { movementTypeFilter = event.target.value; render(activePage, host); };
     host.querySelector('#movementExport').onclick = () => sheetExport('mouvements-filtrees.xlsx', columns, visible);
     host.querySelectorAll('[data-rotation]').forEach(input => input.onchange = async () => {
@@ -1759,8 +1766,8 @@
           if (!row.clientId) throw new Error(`Propriétaire absent ligne ${index + 2} : sélectionnez un client de secours.`);
           row.client = clientName(row.clientId);
         });
-        const minDate = host.querySelector('#movementCoverageFrom').value;
-        const maxDate = host.querySelector('#movementCoverageTo').value;
+        const minDate = window.FrenchDateField.getISO(host, 'movementCoverageFrom');
+        const maxDate = window.FrenchDateField.getISO(host, 'movementCoverageTo');
         const range = dateRange(parsedPreview, 'date');
         const coverage = { from: minDate || range.from, to: maxDate || range.to };
         const item = metadata('movements', file, hash, parsedPreview, parsedPreview.map(row => row.clientId), coverage, {

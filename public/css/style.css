@@ -162,3 +162,10 @@ details.card summary{cursor:pointer}
 button[aria-busy=true]{cursor:progress}
 @keyframes logi-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.loading-status:before{animation:none}}
+
+.date-fr-field{display:inline-grid;grid-template-columns:minmax(112px,132px) 38px;gap:4px;align-items:center;vertical-align:middle}
+.date-fr-field .date-fr-input{width:132px}
+.date-fr-field .date-native-picker{width:38px;min-width:38px;padding:4px;overflow:hidden}
+.date-fr-field .date-native-picker::-webkit-datetime-edit{display:none}
+.date-fr-field .date-fr-message{grid-column:1/-1;color:var(--bad);font-size:11px;min-height:0}
+.date-fr-field:has(.date-fr-input[aria-invalid=true]) .date-fr-input{border-color:var(--bad)}

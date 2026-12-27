@@ -474,7 +474,7 @@
   function loadLogisticsScript(src) {
     return new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = src + '?v=20261227-clean';
+      script.src = src + '?v=20261227-date';
       script.onload = resolve;
       script.onerror = () => reject(new Error('Chargement du module impossible : ' + src));
       document.head.appendChild(script);
@@ -727,12 +727,12 @@
       '<div class="card"><h2>4. Rapport de validation</h2>' + (im.val.issues.length ? '<ul class="issues">' + im.val.issues.map(i => '<li><span class="pill ' + i.severity + '">' + i.severity + '</span> ' + esc(i.message) + '</li>').join('') + '</ul>' : '<p class="check-ok">✔ Aucune anomalie détectée dans les colonnes et formats.</p>') +
       '<div class="stat-row">' + Object.keys(im.val.stats.statuts).map(k => '<div class="st"><b>' + fmt(im.val.stats.statuts[k]) + '</b>statut : ' + esc(k) + '</div>').join('') + '</div>' +
       '<p class="muted small">Aucune donnée manquante n\'est remplacée par une valeur inventée.</p></div>' +
-      '<div class="card"><h2>5. Lancer l\'analyse</h2><div class="row"><label>Date de l\'extraction <input type="date" id="extDate" value="' + im.date + '"></label><button class="primary" id="btnRun"' + (im.val.blocking || !Store.canImport ? ' disabled' : '') + '>Calculer et enregistrer dans l\'historique</button>' + (im.val.blocking ? '<span class="check-ko">Associez les colonnes obligatoires (*) pour continuer.</span>' : '') + (!Store.canImport ? '<span class="check-ko">Votre compte ne peut pas importer de fichiers.</span>' : '') + '</div><p class="muted small">Chaque extraction est conservée dans l\'historique ; une ancienne extraction n\'est jamais écrasée sans votre confirmation.</p></div>';
+      '<div class="card"><h2>5. Lancer l\'analyse</h2><div class="row"><label>Date de l\'extraction ' + window.FrenchDateField.render('extDate', im.date, false) + '</label><button class="primary" id="btnRun"' + (im.val.blocking || !Store.canImport ? ' disabled' : '') + '>Calculer et enregistrer dans l\'historique</button>' + (im.val.blocking ? '<span class="check-ko">Associez les colonnes obligatoires (*) pour continuer.</span>' : '') + (!Store.canImport ? '<span class="check-ko">Votre compte ne peut pas importer de fichiers.</span>' : '') + '</div><p class="muted small">Chaque extraction est conservée dans l\'historique ; une ancienne extraction n\'est jamais écrasée sans votre confirmation.</p></div>';
     $('#selSheet').onchange = e => { const s = state.imp.sheets.find(x => x.name === e.target.value); im.sheet = s.name; im.headerRow = s.h; recomputeImport(true); renderImport(); };
     $('#hdrRow').onchange = e => { im.headerRow = Math.max(0, (+e.target.value || 1) - 1); recomputeImport(true); renderImport(); };
     $('#btnRedetect').onclick = () => { recomputeImport(true); renderImport(); };
     $$('select[data-f]', host).forEach(s => { s.onchange = () => { im.mapping[s.dataset.f] = s.value === '' ? null : +s.value; recomputeImport(false); renderImport(); }; });
-    $('#extDate').onchange = e => { im.date = e.target.value || E.todayISO(); };
+    window.FrenchDateField.bind(host, 'extDate', iso => { im.date = iso || E.todayISO(); }, false);
     $('#btnRun').onclick = runAnalysis;
   }
   async function runAnalysis() {
@@ -1216,7 +1216,7 @@
       '<label class="f"><span>Méthode</span><select id="cMode"><option value="forfait"' + (c.forfaitMode === 'forfait' ? ' selected' : '') + '>Stock réel + forfait (officiel)</option><option value="zone"' + (c.forfaitMode === 'zone' ? ' selected' : '') + '>Zone des 300 emplacements détaillée dans les données (sans forfait)</option></select><small>Le mode « zone » supprime le forfait pour éviter un double comptage et affiche la comparaison ancienne / nouvelle méthode.</small></label>' +
       '<label class="f"><span>Emplacements de la zone (mode zone, un par ligne, « * » final = préfixe)</span><textarea id="cZone" rows="3">' + esc((c.zoneLocations || []).join('\n')) + '</textarea></label>' +
       '<div class="row"><label class="f"><span>Seuil attention (%)</span><input type="number" id="cT1" value="' + c.thresholds.attention + '" style="width:90px"></label><label class="f"><span>Seuil critique (%)</span><input type="number" id="cT2" value="' + c.thresholds.critique + '" style="width:90px"></label></div>' +
-      '<label class="f"><span>Date de référence de la péremption</span><input type="date" id="cRef" value="' + (c.refDate || '') + '"><small>Vide = date du jour.</small></label></div>' +
+      '<label class="f"><span>Date de référence de la péremption</span>' + window.FrenchDateField.render('cRef', c.refDate || '', true) + '<small>Vide = date du jour.</small></label></div>' +
       '<div class="card"><h2>Règles d\'exclusion</h2>' +
       '<label class="f"><span>Statuts pris en compte (un par ligne)</span><textarea id="cSt" rows="2">' + esc(c.statusesIncluded.join('\n')) + '</textarea></label>' +
       '<label class="f"><span>Emplacements non conformes (un par ligne)</span><textarea id="cExc" rows="6">' + esc(c.excludedLocations.join('\n')) + '</textarea><small>Insensible à la casse, aux espaces, tirets et underscores. Ajoutez « * » en fin de ligne pour exclure tout un préfixe (ex. TRF*).</small></label>' +
@@ -1233,6 +1233,7 @@
       '<div class="card"><h2>Stockage et accès</h2><p>' + (Store.mode === 'shared' ? 'Données conservées dans la <b>base Supabase</b> : les extractions sont privées par compte, sauf pour l’administrateur.' : 'Base partagée indisponible dans cette vue : données conservées dans <b>ce navigateur</b> uniquement.') + '</p><p class="muted small">Votre rôle : <b>' + (Store.isAdmin ? 'Admin (accès global et gestion)' : 'User (imports et analyses personnels)') + '</b>. La gestion des comptes et des rôles est réservée à l’administrateur.</p></div>' +
       '<div class="row"><button class="primary" id="saveCfg">Enregistrer et recalculer</button><button id="resetCfg" class="danger">Rétablir les valeurs du cahier des charges</button></div>';
     $('#saveCfg').onclick = saveSettings;
+    window.FrenchDateField.bind(v, 'cRef', null, true);
     if (!Store.canWrite) { $$('input,select,textarea', v).forEach(x => { x.disabled = true; }); $('#saveCfg').disabled = true; $('#resetCfg').disabled = true; v.insertAdjacentHTML('afterbegin', '<div class="note">Accès en consultation : les paramètres sont affichés en lecture seule.</div>'); }
     $('#resetCfg').onclick = async () => { if (await askConfirm('Rétablir tous les paramètres par défaut ?', 'Rétablir', 'Annuler')) { state.config = E.defaultConfig(); if (await saveConfigNow()) applyConfig(); } };
   }
@@ -1243,7 +1244,7 @@
     Object.keys(emp).forEach(k => { delete pal[k]; });
     state.config = E.mergeConfig({
       capacity: num('#cCap', 10000), forfait: num('#cFor', 300), forfaitMode: $('#cMode').value, zoneLocations: listParse($('#cZone').value),
-      thresholds: { attention: num('#cT1', 90), critique: num('#cT2', 95) }, refDate: $('#cRef').value || null,
+      thresholds: { attention: num('#cT1', 90), critique: num('#cT2', 95) }, refDate: window.FrenchDateField.getISO(document, 'cRef') || null,
       statusesIncluded: listParse($('#cSt').value), excludedLocations: listParse($('#cExc').value), ctnUnit: ($('#cCtn').value || 'CTN').trim(), ctnMin: num('#cMin', 0), ctnMax: num('#cMax', 5),
       containerTypeRules: listParse($('#cCt').value).map(l => { const m = l.match(/^(.+?)\s*=\s*(.+)$/); if (!m) return null; let k = m[1].trim(), mode = 'exact'; if (k.length > 2 && k.startsWith('*') && k.endsWith('*')) { mode = 'contains'; k = k.slice(1, -1); } else if (k.endsWith('*')) { mode = 'prefix'; k = k.slice(0, -1); } return { match: k, mode, type: m[2].trim() }; }).filter(Boolean),
       noBlockValues: listParse($('#cNb').value),

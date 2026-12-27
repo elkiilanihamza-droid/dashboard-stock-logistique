@@ -1,6 +1,7 @@
 
 (function(){
 'use strict';
+const FrenchDateField=window.FrenchDateField;
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=x=>String(x??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase().replace(/\s+/g,' ');
 const num=x=>{if(x==null||String(x).trim()==='')return null;let n=Number(String(x).replace(',','.'));return Number.isFinite(n)&&n>=0?n:null};
@@ -80,7 +81,7 @@ function draw(v){
  let table=(rs)=>`<div style="overflow:auto"><table><thead><tr>${['Date','Bon',rec?'Fournisseur':'Ville','Quai','Shift','Palettes',...(rec?['Refaites','Taux']:[]),'Statut','Commentaire'].map(x=>'<th>'+x+'</th>').join('')}</tr></thead><tbody>${rs.map(r=>`<tr>${[r.date,r.bon,r.partner,r.quai,r.shift,fmt(r.qty),...(rec?[fmt(r.redo),r.qty>0&&r.redo!=null?fmt(r.redo/r.qty*100)+' %':'—']:[]),r.status,r.comment].map(x=>'<td>'+esc(x||'—')+'</td>').join('')}</tr>`).join('')}</tbody></table></div>`;
  v.innerHTML=`<div class="tabs"><button id="lr" class="${rec?'active':''}">Réceptions</button><button id="le" class="${!rec?'active':''}">Expéditions</button></div>
  <div class="card"><h2>Import Réceptions + Expéditions</h2><p>Utilisez le classeur de passation unique. Les anciens imports restent consultables ici.</p><button class="primary" id="lnewimport">Importer le classeur de passation</button></div>
- <div class="card"><h2>Filtres</h2><div style="display:flex;gap:10px;flex-wrap:wrap"><label>Du <input type="date" id="lfrom" value="${esc(from)}"></label><label>Au <input type="date" id="lto" value="${esc(to)}"></label><select id="lp">${opts(data.map(r=>r.partner),partner)}</select><select id="ls">${opts(data.map(r=>r.shift),shift)}</select><select id="lst">${opts(data.map(r=>r.status),status)}</select><button id="resetl">Réinitialiser</button></div></div>
+ <div class="card"><h2>Filtres</h2><div style="display:flex;gap:10px;flex-wrap:wrap"><label>Du ${FrenchDateField.render('lfrom',from,true)}</label><label>Au ${FrenchDateField.render('lto',to,true)}</label><select id="lp">${opts(data.map(r=>r.partner),partner)}</select><select id="ls">${opts(data.map(r=>r.shift),shift)}</select><select id="lst">${opts(data.map(r=>r.status),status)}</select><button id="resetl">Réinitialiser</button></div></div>
  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px">${card('Opérations',rows.length)}${card(rec?'Palettes déchargées':'Palettes chargées',fmt(sum(rows,'qty')))}${card('Palettes / heure au quai',fmt(débit(rows)))}${rec?card('Palettes refaites',fmt(sum(rows,'redo')))+card('Taux de reprise',rate(rows)==null?'Non disponible':fmt(rate(rows))+' %'):''}</div>
  <div class="card"><small>Quantités disponibles : ${valid}/${rows.length}. Débit calculé sur les durées valides le même jour ; inclut l’attente. ${rec?'Taux sur '+comparable+' lignes comparables. Une palette peut avoir plusieurs interventions.':''}</small></div>
  <div class="card"><h2>Graphiques KPI logistiques</h2>${chartsMarkup(rows,rec)}</div>
@@ -93,7 +94,9 @@ function draw(v){
  const redraw=()=>draw(v);
  el('lr').onclick=()=>{tab='REC';partner=shift=status='';draft=null;redraw()};el('le').onclick=()=>{tab='EXP';partner=shift=status='';draft=null;redraw()};
  el('lnewimport').onclick=()=>{location.hash='logi-operations'};
- for(let [id,fn] of [['lfrom',x=>from=x],['lto',x=>to=x],['lp',x=>partner=x],['ls',x=>shift=x],['lst',x=>status=x],['lperiod',x=>period=x]])el(id).onchange=e=>{fn(e.target.value);redraw()};
+ FrenchDateField.bind(v,'lfrom',iso=>{from=iso||'';redraw()},true);
+ FrenchDateField.bind(v,'lto',iso=>{to=iso||'';redraw()},true);
+ for(let [id,fn] of [['lp',x=>partner=x],['ls',x=>shift=x],['lst',x=>status=x],['lperiod',x=>period=x]])el(id).onchange=e=>{fn(e.target.value);redraw()};
  el('resetl').onclick=()=>{from=to=partner=shift=status='';redraw()};
  el('lprint').onclick=()=>window.print();
  el('lexport').onclick=()=>{let fields=['date','bon','partner','brand','quai','shift','shiftUnload','shiftPut','shiftPrep','qty','redo','hours','status','unload','put','comment'];let csvCell=x=>{let s=String(x??'');if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};let csv=[fields.join(';'),...rows.map(r=>fields.map(k=>csvCell(r[k])).join(';'))].join('\r\n');let u=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));let a=document.createElement('a');a.href=u;a.download=tab+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};

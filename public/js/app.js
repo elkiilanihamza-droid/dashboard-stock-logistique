@@ -124,6 +124,7 @@
   const routeStateKey = 'pilotageRoute';
   const routeScrollPositions = new Map();
   let routeIndex = null, routeSequence = -1, routeHash = '', routeScrollTimer = null;
+  let logisticsLoadPromise = null, navigationSequence = 0;
 
   const PAGES = [
     { id: 'import', label: 'Importation des fichiers', ico: '⇪' },
@@ -141,6 +142,12 @@
     { id: 'anomalies', label: 'Anomalies et exclusions', ico: '⚠', needs: true },
     { id: 'alertes', label: 'Centre d\'alertes', ico: '◉', needs: true },
     { id: 'logistique', label: 'KPI Logistique', ico: '▥' },
+    { id: 'logi-overview', label: 'Vue globale clients', ico: '◫' },
+    { id: 'logi-operations', label: 'Réceptions et expéditions', ico: '⇄' },
+    { id: 'logi-stock', label: 'Stock et ruptures', ico: '▤' },
+    { id: 'logi-movements', label: 'Mouvements et rotation', ico: '↕' },
+    { id: 'logi-clients', label: 'Clients et référentiel', ico: '♙' },
+    { id: 'logi-history', label: 'Historique des imports', ico: '↺' },
     { id: 'historique', label: 'Historique', ico: '↺' },
     { id: 'journal', label: 'Journal d\'audit', ico: '✎', admin: true },
     { id: 'utilisateurs', label: 'Gestion des utilisateurs', ico: '♙', admin: true },
@@ -464,6 +471,39 @@
   function noData(id, msg) { const el = document.getElementById(id); if (el) el.parentNode.innerHTML = '<div class="empty">' + esc(msg) + '</div>'; }
 
   /* ------------------------------ navigation ------------------------------ */
+  function loadLogisticsScript(src) {
+    return new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = src;
+      script.onload = resolve;
+      script.onerror = () => reject(new Error('Chargement du module impossible : ' + src));
+      document.head.appendChild(script);
+    });
+  }
+  function loadLogistics() {
+    if (!logisticsLoadPromise) {
+      logisticsLoadPromise = (async () => {
+        if (!window.LogisticsEngine) await loadLogisticsScript('js/logistics-engine.js');
+        if (!window.LogisticsSupabaseStore) await loadLogisticsScript('js/logistics-supabase-store.js');
+        if (!window.LogisticsExperimental) await loadLogisticsScript('js/logistics-ui.js');
+        if (!window.PILOTAGE_BACKEND) throw new Error('Connexion Supabase requise.');
+        const backend = window.PILOTAGE_BACKEND;
+        const userId = backend.userId();
+        const owners = Store.isAdmin ? await backend.listLogisticsOwners() : null;
+        let ownerId = userId;
+        if (owners) {
+          try {
+            const selected = sessionStorage.getItem('logistics-owner:' + userId);
+            if (owners.some(owner => owner.id === selected)) ownerId = selected;
+          } catch (error) { console.warn('Lecture du propriétaire logistique impossible :', error); }
+        }
+        await window.LogisticsExperimental.init(
+          backend.createLogisticsStore(ownerId), ownerId, { owners, userId });
+        return window.LogisticsExperimental;
+      })().catch(error => { logisticsLoadPromise = null; throw error; });
+    }
+    return logisticsLoadPromise;
+  }
   function buildNav() {
     const anomN = state.cur ? state.cur.res.anomalies.filter(a => a.severity === 'erreur').length : 0;
     const alN = state.alerts ? state.alerts.list.filter(a => a.level !== 'info').length : 0;
@@ -480,6 +520,7 @@
     if (window.PILOTAGE_BACKEND && window.PILOTAGE_BACKEND.signOut) { const who = window.PILOTAGE_BACKEND.who ? window.PILOTAGE_BACKEND.who() : ''; $('#topActions').insertAdjacentHTML('beforeend', '<span class="small muted">' + esc(who) + '</span><button id="btnOut">Se déconnecter</button>'); $('#btnOut').onclick = async () => { try { await window.PILOTAGE_BACKEND.signOut(); } catch (e) { toast('Déconnexion impossible : ' + (e && e.message || e)); } }; }
   }
   function go() {
+    const navigation = ++navigationSequence;
     const hash = location.hash || '#import';
     const id = hash.slice(1); const p = PAGES.find(x => x.id === id) || PAGES[0];
     const entry = currentRouteEntry();
@@ -496,10 +537,11 @@
     const targetScroll = sameEntry ? window.scrollY : Math.max(0, Number(savedScroll) || 0);
     routeHash = hash;
     if (state.page === 'logistique' && p.id !== 'logistique' && window.LogiUI && window.LogiUI.destroy) window.LogiUI.destroy();
+    if (state.page.indexOf('logi-') === 0 && p.id.indexOf('logi-') !== 0 && window.LogisticsExperimental) window.LogisticsExperimental.destroy();
     state.page = p.id; $('#pageTitle').textContent = p.label; killCharts(); buildNav(); buildTopActions();
     const pageBack = $('#pageBack');
     if (pageBack) {
-      const isOperationPage = !!p.needs || p.id === 'logistique';
+      const isOperationPage = !!p.needs || p.id === 'logistique' || p.id.indexOf('logi-') === 0;
       pageBack.hidden = !isOperationPage;
       const current = currentRouteEntry();
       const hasAppPrevious = !!(current && current.index > 0);
@@ -508,13 +550,27 @@
       pageBack.onclick = () => {
         const route = currentRouteEntry();
         if (route && route.page === state.page && route.index > 0) history.back();
-        else if (state.page !== 'historique') location.hash = 'historique';
+        else if (state.page !== 'logi-operations') location.hash = 'logi-operations';
       };
     }
     if (state.cur && p.id !== 'alertes') computeAlerts().then(() => { if (state.page !== 'alertes') buildNav(); }, () => {});
     const v = $('#view');
     if (p.admin && !Store.canWrite) { v.innerHTML = '<div class="card empty"><h2>Accès réservé</h2><p>Cette fonctionnalité est réservée aux administrateurs.</p></div>'; window.scrollTo(0, targetScroll); return; }
     if (p.needs && !state.cur) { v.innerHTML = '<div class="card empty"><h2>Aucune extraction sélectionnée</h2><p>Ouvrez une extraction depuis votre historique pour lancer les analyses.</p><button class="primary" id="goImport">Importer un fichier Stock Excel</button> <button id="goHistory">Choisir dans l’historique</button></div>'; $('#goImport').onclick = () => { location.hash = 'import-stock'; }; $('#goHistory').onclick = () => { location.hash = 'historique'; }; window.scrollTo(0, targetScroll); return; }
+    if (p.id.indexOf('logi-') === 0) {
+      const page = p.id.slice('logi-'.length);
+      v.innerHTML = '<div class="loading-status" role="status">Chargement des données logistiques…</div>';
+      loadLogistics().then(module => {
+        if (navigation !== navigationSequence) return;
+        module.render(page, v);
+        window.scrollTo(0, targetScroll);
+      }).catch(error => {
+        if (navigation !== navigationSequence) return;
+        v.innerHTML = '<div class="card"><h2>Chargement logistique impossible</h2><p>' + esc(error.message || error) + '</p><button id="retryLogistics">Réessayer</button></div>';
+        $('#retryLogistics').onclick = go;
+      });
+      return;
+    }
     ({ import: pImportHome, 'import-stock': pImport, logistique: v => window.LogiUI.render(v), dashboard: pDashboard, stock: pStock, contenants: pContenants, blocage: pBlocage, occupation: pOccupation, emplacements: pEmplacements, familles: pFamilles, palettes: pPalettes, peremption: pPeremption, simulateur: pSimulateur, anomalies: pAnomalies, historique: pHistorique, parametres: pParametres, alertes: pAlertes, journal: pJournal, utilisateurs: pUtilisateurs })[p.id](v);
     window.scrollTo(0, targetScroll);
   }

@@ -55,6 +55,9 @@ a{color:var(--brand)}
 .kpi .l{color:var(--muted);font-size:12px}
 .kpi .v{font-size:24px;font-weight:700;margin-top:2px;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
 .kpi .s{font-size:11px;color:var(--muted)}
+.kpi-clickable{cursor:pointer;transition:outline-color .15s,box-shadow .15s}
+.kpi-clickable:hover,.kpi-clickable:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.kpi-clickable:focus:not(:focus-visible){outline:none}
 .kpi.official{border-left-color:var(--brand);background:var(--official)}
 .kpi.forfait{border-left-color:var(--warn)}.kpi.bad{border-left-color:var(--bad)}
 .cols2{grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr))}
@@ -146,3 +149,16 @@ table.t tr.row-bad td{background:var(--row-bad)}table.t tr.row-warn td{backgroun
 .fbar{padding:10px 14px}
 details.card summary{cursor:pointer}
 @media (max-width:900px){.topbar{flex-wrap:wrap}.topbar h1{font-size:17px}.page-back{padding:5px 8px;font-size:13px}.top-actions{width:100%;justify-content:flex-start}}
+.data-table{min-width:0}
+.table-controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 8px;color:var(--muted);font-size:12px}
+.table-controls [data-table-status]{margin-right:auto}
+.table-controls label{display:flex;gap:6px;align-items:center}
+.table-controls input[type=search]{min-width:min(220px,70vw)}
+.data-table table.t th{padding:0}
+.data-table table.t th .table-sort{display:block;width:100%;border:0;border-radius:0;background:transparent;text-align:left;padding:8px 10px;font-weight:600;white-space:nowrap}
+.data-table table.t th .table-sort:hover{background:var(--hover)}
+.loading-status{padding:10px 12px;border-radius:8px;background:var(--info-bg);color:var(--brand);font-weight:600}
+.loading-status:before{content:"";display:inline-block;width:12px;height:12px;margin-right:8px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-2px;animation:logi-spin .8s linear infinite}
+button[aria-busy=true]{cursor:progress}
+@keyframes logi-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.loading-status:before{animation:none}}

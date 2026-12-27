@@ -79,7 +79,7 @@ function draw(v){
  let valid=rows.filter(r=>r.qty!=null).length, comparable=rows.filter(r=>r.qty!=null&&r.redo!=null).length;
  let table=(rs)=>`<div style="overflow:auto"><table><thead><tr>${['Date','Bon',rec?'Fournisseur':'Ville','Quai','Shift','Palettes',...(rec?['Refaites','Taux']:[]),'Statut','Commentaire'].map(x=>'<th>'+x+'</th>').join('')}</tr></thead><tbody>${rs.map(r=>`<tr>${[r.date,r.bon,r.partner,r.quai,r.shift,fmt(r.qty),...(rec?[fmt(r.redo),r.qty>0&&r.redo!=null?fmt(r.redo/r.qty*100)+' %':'—']:[]),r.status,r.comment].map(x=>'<td>'+esc(x||'—')+'</td>').join('')}</tr>`).join('')}</tbody></table></div>`;
  v.innerHTML=`<div class="tabs"><button id="lr" class="${rec?'active':''}">Réceptions</button><button id="le" class="${!rec?'active':''}">Expéditions</button></div>
- <div class="card"><h2>Import ${tab}</h2>${store.canImport?'<input type="file" id="lf" accept=".xlsx,.xls,.csv"><div id="preview"></div>':'Import indisponible pour ce compte.'}</div>
+ <div class="card"><h2>Import Réceptions + Expéditions</h2><p>Utilisez le classeur de passation unique. Les anciens imports restent consultables ici.</p><button class="primary" id="lnewimport">Importer le classeur de passation</button></div>
  <div class="card"><h2>Filtres</h2><div style="display:flex;gap:10px;flex-wrap:wrap"><label>Du <input type="date" id="lfrom" value="${esc(from)}"></label><label>Au <input type="date" id="lto" value="${esc(to)}"></label><select id="lp">${opts(data.map(r=>r.partner),partner)}</select><select id="ls">${opts(data.map(r=>r.shift),shift)}</select><select id="lst">${opts(data.map(r=>r.status),status)}</select><button id="resetl">Réinitialiser</button></div></div>
  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px">${card('Opérations',rows.length)}${card(rec?'Palettes déchargées':'Palettes chargées',fmt(sum(rows,'qty')))}${card('Palettes / heure au quai',fmt(débit(rows)))}${rec?card('Palettes refaites',fmt(sum(rows,'redo')))+card('Taux de reprise',rate(rows)==null?'Non disponible':fmt(rate(rows))+' %'):''}</div>
  <div class="card"><small>Quantités disponibles : ${valid}/${rows.length}. Débit calculé sur les durées valides le même jour ; inclut l’attente. ${rec?'Taux sur '+comparable+' lignes comparables. Une palette peut avoir plusieurs interventions.':''}</small></div>
@@ -92,18 +92,11 @@ function draw(v){
  const el=id=>v.querySelector('#'+id);
  const redraw=()=>draw(v);
  el('lr').onclick=()=>{tab='REC';partner=shift=status='';draft=null;redraw()};el('le').onclick=()=>{tab='EXP';partner=shift=status='';draft=null;redraw()};
+ el('lnewimport').onclick=()=>{location.hash='logi-operations'};
  for(let [id,fn] of [['lfrom',x=>from=x],['lto',x=>to=x],['lp',x=>partner=x],['ls',x=>shift=x],['lst',x=>status=x],['lperiod',x=>period=x]])el(id).onchange=e=>{fn(e.target.value);redraw()};
  el('resetl').onclick=()=>{from=to=partner=shift=status='';redraw()};
  el('lprint').onclick=()=>window.print();
  el('lexport').onclick=()=>{let fields=['date','bon','partner','brand','quai','shift','shiftUnload','shiftPut','shiftPrep','qty','redo','hours','status','unload','put','comment'];let csvCell=x=>{let s=String(x??'');if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};let csv=[fields.join(';'),...rows.map(r=>fields.map(k=>csvCell(r[k])).join(';'))].join('\r\n');let u=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));let a=document.createElement('a');a.href=u;a.download=tab+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};
- if(el('lf'))el('lf').onchange=async e=>{let f=e.target.files[0],p=el('preview');if(!f)return;try{
- let bytes=await f.arrayBuffer(),rs=parse(XLSX.read(bytes,{type:'array'}),tab);if(!rs.length)throw Error('Aucune ligne');
- let hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).map(b=>b.toString(16).padStart(2,'0')).join('');
- let key=tab+'_'+hash;if(imports.some(x=>x.key===key))throw Error('Ce fichier est déjà importé.');
- let item={key,type:tab,name:f.name,at:new Date().toISOString(),columns:rs.columns,rows:rs};
- p.innerHTML=`<p>${rs.length} lignes ; ${rs.filter(r=>r.qty==null).length} quantités absentes ou invalides ; ${rs.filter(r=>!r.date).length} dates absentes.</p>${table(rs.slice(0,5))}<button class="primary" id="lsave">Confirmer l’import</button>`;
- el('lsave').onclick=async()=>{el('lsave').disabled=true;try{await store.save(key,item);imports.unshift(item);redraw()}catch(err){p.textContent='Erreur : '+err.message}};
- }catch(err){p.textContent='Import impossible : '+err.message}};
 }
 window.LogiUI={render,parse,rate,débit,destroy:destroyCharts,open(type){tab=type;location.hash='logistique'}};
 })();

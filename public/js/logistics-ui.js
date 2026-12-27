@@ -630,47 +630,123 @@
   function operationImport(host) {
     loadInput(host, 'handoverFile', async (file, unused, preview) => {
       const hash = await digest(file);
-      if (duplicateFile(hash, 'operations-handover')) throw new Error('Ce classeur exact a déjà été importé.');
       const sheets = await readWorkbookSheets(file);
-      const recSheet = sheets.find(sheet => norm(sheet.name) === 'receptions');
-      const expSheet = sheets.find(sheet => norm(sheet.name) === 'expeditions');
       const listSheet = sheets.find(sheet => norm(sheet.name) === 'listes');
-      if (!recSheet || !expSheet) throw new Error('Le classeur doit contenir les feuilles « Réceptions » et « Expéditions ».');
-      const recMap = operationSheetMap('REC', recSheet.headers);
-      const expMap = operationSheetMap('EXP', expSheet.headers);
-      const errors = [['Réceptions', recMap], ['Expéditions', expMap]]
-        .filter(([, map]) => map.missing.length)
-        .map(([name, map]) => `${name} : ${map.missing.join(', ')}`);
-      if (errors.length) throw new Error(`Colonnes requises absentes — ${errors.join(' ; ')}.`);
-      const recData = operationRecords(recSheet, 'REC', recMap, file.name);
-      const expData = operationRecords(expSheet, 'EXP', expMap, file.name);
-      if (!recData.records.length && !expData.records.length) throw new Error('Aucune opération identifiable dans les deux feuilles.');
+      const candidateSheets = sheets.filter(sheet => sheet !== listSheet);
+      const recData = { records: [], skipped: 0 };
+      const expData = { records: [], skipped: 0 };
+      const reviewRows = [];
+      const errors = [];
+
+      candidateSheets.forEach(sheet => {
+        const detectedKind = E.detectOperationSheetKind(sheet.name, sheet.headers);
+        if (detectedKind === 'REC') {
+          const map = operationSheetMap('REC', sheet.headers);
+          if (map.missing.length) {
+            sheet.rows.forEach((row, index) => reviewRows.push({
+              sheet: sheet.name, line: index + 2, reason: `Colonnes REC manquantes : ${map.missing.join(', ')}`,
+              row
+            }));
+            errors.push(...map.missing);
+            return;
+          }
+          const parsed = operationRecords(sheet, 'REC', map, file.name);
+          recData.records.push(...parsed.records);
+          recData.skipped += parsed.skipped;
+        } else if (detectedKind === 'EXP') {
+          const map = operationSheetMap('EXP', sheet.headers);
+          if (map.missing.length) {
+            sheet.rows.forEach((row, index) => reviewRows.push({
+              sheet: sheet.name, line: index + 2, reason: `Colonnes EXP manquantes : ${map.missing.join(', ')}`,
+              row
+            }));
+            errors.push(...map.missing);
+            return;
+          }
+          const parsed = operationRecords(sheet, 'EXP', map, file.name);
+          expData.records.push(...parsed.records);
+          expData.skipped += parsed.skipped;
+        } else if (detectedKind === 'MIXED') {
+          const recMap = operationSheetMap('REC', sheet.headers);
+          const expMap = operationSheetMap('EXP', sheet.headers);
+          const recRows = [];
+          const expRows = [];
+          sheet.rows.forEach((row, index) => {
+            const kind = E.detectOperationRowKind(sheet.headers, row, '');
+            if (kind === 'REC') recRows.push(row);
+            else if (kind === 'EXP') expRows.push(row);
+            else reviewRows.push({ sheet: sheet.name, line: index + 2, reason: 'Type réception/expédition non identifiable', row });
+          });
+          if (recRows.length) {
+            const parsed = operationRecords({ name: sheet.name, headers: sheet.headers, rows: recRows }, 'REC', recMap, file.name);
+            recData.records.push(...parsed.records);
+            recData.skipped += parsed.skipped;
+          }
+          if (expRows.length) {
+            const parsed = operationRecords({ name: sheet.name, headers: sheet.headers, rows: expRows }, 'EXP', expMap, file.name);
+            expData.records.push(...parsed.records);
+            expData.skipped += parsed.skipped;
+          }
+        } else {
+          sheet.rows.forEach((row, index) => reviewRows.push({
+            sheet: sheet.name, line: index + 2,
+            reason: 'Feuille ou en-têtes non identifiés comme Réception ou Expédition', row
+          }));
+        }
+      });
+      if (!recData.records.length && !expData.records.length && !reviewRows.length) {
+        throw new Error('Aucune opération identifiable. Vérifiez les en-têtes Date, N° de bon et les colonnes propres aux réceptions ou expéditions.');
+      }
       const shiftIndex = listSheet ? headerIndex(listSheet.headers, ['Shift (1-2-3)']) : -1;
       const listShifts = shiftIndex < 0 ? [] : Array.from(new Set(listSheet.rows.map(row => String(row[shiftIndex] == null ? '' : row[shiftIndex]).trim()).filter(Boolean)));
       const recFallback = clientOptions('');
       const expFallback = clientOptions('');
-      const showClientControl = (kind, sheet, map, fallback) => {
-        const ownerValues = map.owner < 0 ? [] : Array.from(new Set(sheet.rows.map(row => String(row[map.owner] == null ? '' : row[map.owner]).trim()).filter(Boolean)));
-        const label = map.owner < 0
-          ? 'Client à attribuer (aucune colonne Client/Propriétaire)'
-          : `Client de secours si la colonne ${esc(sheet.headers[map.owner])} est vide`;
-        return `<label>${label} <select id="handover${kind}Client">${fallback}</select></label>
-          ${ownerValues.length ? `<p class="muted small">Valeurs Client/Propriétaire détectées : ${ownerValues.map(esc).join(', ')}</p>` : ''}`;
-      };
+      const ownerValues = candidateSheets.flatMap(sheet => {
+        const map = operationSheetMap(E.detectOperationSheetKind(sheet.name, sheet.headers) === 'EXP' ? 'EXP' : 'REC', sheet.headers);
+        if (map.owner < 0) return [];
+        return sheet.rows.map(row => String(row[map.owner] == null ? '' : row[map.owner]).trim()).filter(Boolean);
+      });
       const recWarning = recData.skipped ? `<p class="note info">${recData.skipped} lignes Réceptions ignorées : date ou numéro d’opération manquant.</p>` : '';
       const expWarning = expData.skipped ? `<p class="note info">${expData.skipped} lignes Expéditions ignorées : date ou numéro d’opération manquant.</p>` : '';
-      preview.innerHTML = `<h3>Aperçu du classeur de passation</h3>
-        <p><b>${recData.records.length}</b> réceptions identifiables · <b>${expData.records.length}</b> expéditions identifiables. La feuille « Listes » sert uniquement de référentiel et ne sera pas importée comme opérations${listShifts.length ? ` (shifts : ${listShifts.map(esc).join(', ')})` : ''}.</p>
-        <div class="grid cols2"><div class="card"><h3>${esc(recSheet.name)} — colonnes reconnues</h3>${operationMappingMarkup(recSheet, 'REC', recMap)}${showClientControl('REC', recSheet, recMap, recFallback)}${recWarning}${previewRows(recSheet.headers, recSheet.rows)}</div>
-        <div class="card"><h3>${esc(expSheet.name)} — colonnes reconnues</h3>${operationMappingMarkup(expSheet, 'EXP', expMap)}${showClientControl('EXP', expSheet, expMap, expFallback)}${expWarning}${previewRows(expSheet.headers, expSheet.rows)}</div></div>
-        <p>Le fournisseur des réceptions et la ville des expéditions sont conservés comme détails, jamais utilisés comme client. Les dates de sortie explicites sont utilisées lorsqu’elles existent; sinon le passage de minuit n’est calculé que si les deux heures sont disponibles.</p>
-        <p id="handoverDuplicateNotice" class="muted">Les opérations déjà importées pour le même client, type, date et numéro seront actualisées depuis ce classeur; les lignes d’une même opération restent regroupées.</p>
-        <button class="primary" id="handoverConfirm">Confirmer l’import Réceptions + Expéditions</button>`;
+      const previousImport = duplicateFile(hash, 'operations-handover');
+      const candidatePreview = recData.records.concat(expData.records);
+      preview.innerHTML = `<h3>Rapport d’analyse du fichier Excel</h3>
+        <div class="stat-row">
+          <div class="st"><b>${fmt(recData.records.length)}</b>Réceptions identifiées</div>
+          <div class="st"><b>${fmt(expData.records.length)}</b>Expéditions identifiées</div>
+          <div class="st"><b>${fmt(recData.skipped + expData.skipped + reviewRows.length)}</b>Lignes ignorées / à vérifier</div>
+          <div class="st"><b>${fmt(previousImport ? candidatePreview.length : 0)}</b>Doublons détectés</div>
+          <div class="st"><b>${fmt(errors.length)}</b>Erreur(s) de colonnes</div>
+        </div>
+        ${previousImport ? '<p class="note info">Ce fichier exact est déjà importé. Aucun doublon ne sera créé.</p>' : ''}
+        ${reviewRows.length ? `<div class="card"><h3>À vérifier</h3>${tableMarkup([
+          { key: 'sheet', label: 'Feuille' }, { key: 'line', label: 'Ligne' },
+          { key: 'reason', label: 'Motif' }
+        ], reviewRows.map(item => ({ sheet: item.sheet, line: item.line, reason: item.reason })))} </div>` : ''}
+        <div class="grid cols2">
+          <div class="card"><h3>Réceptions détectées automatiquement</h3>${recData.records.length ? tableMarkup([
+            { key: 'number', label: 'N° opération' }, { key: 'date', label: 'Date' },
+            { key: 'qty', label: 'Palettes reçues' }, { key: 'reworkedQty', label: 'Palettes refaites' }
+          ], recData.records) : '<p class="muted">Aucune réception détectée.</p>'}</div>
+          <div class="card"><h3>Expéditions détectées automatiquement</h3>${expData.records.length ? tableMarkup([
+            { key: 'number', label: 'N° opération' }, { key: 'date', label: 'Date' },
+            { key: 'qty', label: 'Palettes' }
+          ], expData.records) : '<p class="muted">Aucune expédition détectée.</p>'}</div>
+        </div>
+        ${ownerValues.length ? `<p class="muted small">Clients détectés : ${Array.from(new Set(ownerValues)).map(esc).join(', ')}</p>` : ''}
+        ${candidatePreview.some(row => row.owner == null || row.owner === '') ? `<div class="row">
+          <label>Client de secours pour les réceptions <select id="handoverRECClient">${recFallback}</select></label>
+          <label>Client de secours pour les expéditions <select id="handoverEXPClient">${expFallback}</select></label>
+        </div>` : ''}
+        ${recWarning}${expWarning}
+        <p id="handoverDuplicateNotice" class="muted"></p>
+        ${previousImport ? '' : '<button class="primary" id="handoverConfirm">Importer Excel</button>'}`;
       const duplicateNotice = () => {
         const previewRowsFor = (rows, kind) => {
-          const fallback = host.querySelector(`#handover${kind}Client`).value;
+          const fallbackElement = preview.querySelector(`#handover${kind}Client`);
+          const fallback = fallbackElement ? fallbackElement.value : '';
           return rows.map(row => {
-            const known = data.clients.find(client => norm(client.name) === norm(row.owner));
+            const known = row.owner ? data.clients.find(client => norm(client.name) === norm(row.owner)) : null;
             const clientId = row.owner ? known ? known.id : `owner:${norm(row.owner)}` : fallback;
             return Object.assign({}, row, { clientId, client: known ? known.name : row.owner });
           }, true);
@@ -685,12 +761,15 @@
         notice.textContent = `${duplicates} opération(s) déjà importée(s) seront actualisée(s) depuis ce classeur; les lignes d’une même opération restent regroupées.`;
       };
       ['REC', 'EXP'].forEach(kind => {
-        host.querySelector(`#handover${kind}Client`).onchange = duplicateNotice;
+        const select = preview.querySelector(`#handover${kind}Client`);
+        if (select) select.onchange = duplicateNotice;
       });
       duplicateNotice();
-      submitImport(preview, preview.querySelector('#handoverConfirm'), async () => {
+      const confirmButton = preview.querySelector('#handoverConfirm');
+      if (confirmButton) submitImport(preview, confirmButton, async () => {
         const assignClients = (records, kind) => {
-          const fallback = host.querySelector(`#handover${kind}Client`).value;
+          const fallbackElement = preview.querySelector(`#handover${kind}Client`);
+          const fallback = fallbackElement ? fallbackElement.value : '';
           records.forEach((row, index) => {
             row.clientId = row.owner ? ensureClient(row.owner) : fallback;
             if (!row.clientId) throw new Error(`Choisissez le client pour la feuille ${kind === 'REC' ? 'Réceptions' : 'Expéditions'} (ligne ${index + 2}).`);
@@ -709,6 +788,8 @@
         const item = metadata('operations-handover', file, hash, imported, imported.map(row => row.clientId), period, {
           candidateRows: candidates.length, duplicateOperations: overlappingKeys.size,
           skippedRows: recData.skipped + expData.skipped,
+          reviewRows: reviewRows.length,
+          columnErrors: errors.length,
           sheetRows: { REC: recData.records.length, EXP: expData.records.length },
           listShifts, sheetNames: sheets.map(sheet => sheet.name)
         });
@@ -860,7 +941,18 @@
     const trendData = grain => trendBuckets(allOps, grain);
     const recRateColor = ['#1f9d6b', '#d94b4b'];
     const expRateColor = ['#2f7dd1', '#d94b4b'];
+    const latestHandover = data.imports.filter(item => item.type === 'operations-handover')
+      .slice().sort((a, b) => String(b.importedAt || '').localeCompare(String(a.importedAt || '')))[0];
+    const latestImportReport = latestHandover ? `<div class="card"><h3>Dernier rapport d’import Excel</h3>
+      <p><b>${esc(latestHandover.name)}</b></p><div class="stat-row">
+        <div class="st"><b>${fmt(latestHandover.sheetRows ? latestHandover.sheetRows.REC : 0)}</b>Réceptions importées</div>
+        <div class="st"><b>${fmt(latestHandover.sheetRows ? latestHandover.sheetRows.EXP : 0)}</b>Expéditions importées</div>
+        <div class="st"><b>${fmt((latestHandover.skippedRows || 0) + (latestHandover.reviewRows || 0))}</b>Lignes ignorées / à vérifier</div>
+        <div class="st"><b>${fmt(latestHandover.duplicateOperations || 0)}</b>Doublons détectés</div>
+        <div class="st"><b>${fmt(latestHandover.columnErrors || 0)}</b>Erreur(s)</div>
+      </div></div>` : '';
     host.insertAdjacentHTML('beforeend', `${pageIntro('Réceptions et expéditions', `Filtre client, période et shift appliqué. Une opération est distincte par date, client, type et numéro de bon. Période : ${dateRangeSelected.from || 'toute date'} → ${dateRangeSelected.to || 'toute date'}.`)}
+      ${latestImportReport}
       <div class="grid kpis">
         ${kpi('Part des réceptions', fmt(recOps.length), percentageDetails(recOps.length, totalOps, 'opérations'), 'rec-share')}
         ${kpi('Part des expéditions', fmt(expOps.length), percentageDetails(expOps.length, totalOps, 'opérations'), 'exp-share')}
@@ -905,7 +997,7 @@
         ], recOps)}
         ${recOps.length ? `<div class="tbl-tools">${recOps.map(row => `<label>${esc(row.number || 'Réception')} · ${esc(row.date)} · ${esc(clientName(row.clientId))}<input type="number" min="0" step="1" data-reworked-key="${esc(row.key)}" value="${row.validReworkedQty ? esc(row.reworkedQty) : ''}" placeholder="Manquant"></label>`).join('')}</div>` : ''}
       </div>
-      <div class="card"><h3>Importer le classeur de passation</h3>${fileInput('handoverFile')}<p>Un seul fichier XLS/XLSX avec les feuilles Réceptions et Expéditions. « Listes » fournit les valeurs de référence des shifts; elle n’est jamais comptée comme activité.</p><p class="muted small">Pour chaque feuille, attribuez explicitement son client si aucun champ Client/Propriétaire n’existe. Fournisseur et Ville ne sont pas des correspondances client.</p></div>`);
+      <div class="card"><h3>Importer Excel</h3>${fileInput('handoverFile')}<p>Un seul fichier XLS/XLSX peut contenir les feuilles ou colonnes des Réceptions et des Expéditions. Les feuilles « Listes » sont utilisées comme références et ne sont jamais comptées comme opérations.</p><p class="muted small">L’application détecte automatiquement les deux types. Attribuez seulement un client de secours si le fichier ne contient aucune colonne Client/Propriétaire. Fournisseur et Ville ne sont pas des correspondances client.</p></div>`);
     mountDoughnutChart('opCompareChart', ['Réceptions', 'Expéditions'], [recOps.length, expOps.length], ['#1f9d6b', '#2f7dd1']);
     mountDoughnutChart('recComplianceChart', ['Conformes (≤ 60 min)', 'Dépassements (> 60 min)'], [recDurations.within, recDurations.exceeded], recRateColor);
     mountDoughnutChart('expComplianceChart', ['Conformes (≤ 120 min)', 'Dépassements (> 120 min)'], [expDurations.within, expDurations.exceeded], expRateColor);

@@ -205,6 +205,22 @@
     equal(missing.reworkedQty, 0);
     equal(missing.validReworkedQty, 0);
   });
+  test('détection automatique des feuilles réception et expédition', () => {
+    equal(E.detectOperationSheetKind('Réceptions', ['Date', 'N° de bon', 'Heure pointage', 'Quantité réc', 'Quantité Pal refaite', 'Fournisseur']), 'REC');
+    equal(E.detectOperationSheetKind('Expéditions', ['DATE', 'N° de bon', 'Heure Entrée Quai', 'Heure Sortie Quai', 'PLT', 'Ville', 'Shift de Chargement']), 'EXP');
+  });
+  test('détection des feuilles Feuil1 par les colonnes réelles', () => {
+    equal(E.detectOperationSheetKind('Feuil1', ['Date', 'Heure pointage', 'N° de bon', 'Quantité réc', 'Fournisseur', 'Quantité Pal refaite']), 'REC');
+    equal(E.detectOperationSheetKind('Feuil1', ['DATE', 'N° de bon', 'Heure Entrée Quai', 'Heure Sortie Quai', 'PLT', 'Ville', 'Shift de Chargement']), 'EXP');
+  });
+  test('une feuille mixte répartit les lignes entre réception et expédition', () => {
+    const headers = ['Date', 'N° de bon', 'Heure pointage', 'Heure Entrée Quai', 'Quantité réc', 'PLT', 'Fournisseur', 'Ville', 'Quantité Pal refaite'];
+    equal(E.detectOperationRowKind(headers, ['2026-12-27', 'R1', '08:00', null, 26, null, 'FOURNISSEUR', null, 3], 'MIXED'), 'REC');
+    equal(E.detectOperationRowKind(headers, ['2026-12-27', 'E1', null, '10:00', null, 10, null, 'VILLE', null], 'MIXED'), 'EXP');
+  });
+  test('une ligne sans critère fiable reste non identifiée', () => {
+    equal(E.detectOperationRowKind(['Date', 'N° de bon'], ['2026-12-27', 'INCONNU'], 'MIXED'), '');
+  });
   test('plusieurs lignes et exports qui se recouvrent comptent une seule opération', () => {
     const rows = [
       { id: 'a1', importId: 'file-a', date: '2026-12-26', client: 'LG', clientId: 'lg', kind: 'EXP', number: '42', qty: 10 },

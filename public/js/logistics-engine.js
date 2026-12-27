@@ -328,5 +328,86 @@
     });
   }
 
+  function headerSignal(headers) {
+    const keys = (headers || []).map(header => normalize(header));
+    const has = candidates => candidates.some(candidate => keys.includes(normalize(candidate)));
+    return {
+      reception: (
+        (has(['Quantité réc', 'Quantite rec']) ? 5 : 0) +
+        (has(['Quantité Pal refaite', 'Quantité palettes refaites', 'Palettes refaites', 'Nombre de palettes refaites']) ? 4 : 0) +
+        (has(['Heure pointage']) ? 3 : 0) +
+        (has(['Fournisseur']) ? 2 : 0) +
+        (has(['Etat de réception', 'État de réception']) ? 2 : 0)
+      ),
+      expedition: (
+        (has(['PLT']) ? 5 : 0) +
+        (has(['Ville']) ? 2 : 0) +
+        (has(['Heure Entrée Quai']) ? 3 : 0) +
+        (has(['Shift de Chargement']) ? 3 : 0) +
+        (has(['Shift de Préparation']) ? 2 : 0)
+      )
+    };
+  }
+
+  function detectOperationSheetKind(sheetName, headers) {
+    const signal = headerSignal(headers);
+    const name = normalize(sheetName);
+    if (name.includes('reception') || name.includes('rec')) signal.reception += 4;
+    if (name.includes('expedition') || name.includes('exp')) signal.expedition += 4;
+    if (signal.reception >= 7 && signal.reception > signal.expedition) return 'REC';
+    if (signal.expedition >= 7 && signal.expedition > signal.reception) return 'EXP';
+    if (signal.reception >= 5 && signal.expedition >= 5) return 'MIXED';
+    return '';
+  }
+
+  function detectOperationRowKind(headers, row, sheetKind) {
+    const keys = (headers || []).map(header => normalize(header));
+    const index = candidates => {
+      for (const candidate of candidates) {
+        const position = keys.indexOf(normalize(candidate));
+        if (position >= 0) return position;
+      }
+      return -1;
+    };
+    const receptionQuantity = index(['Quantité réc', 'Quantite rec']);
+    const reworkedQuantity = index(['Quantité Pal refaite', 'Quantité palettes refaites', 'Palettes refaites', 'Nombre de palettes refaites']);
+    const pointage = index(['Heure pointage']);
+    const supplier = index(['Fournisseur']);
+    const expeditionQuantity = index(['PLT']);
+    const city = index(['Ville']);
+    const entryDock = index(['Heure Entrée Quai']);
+    const receptionScore = (receptionQuantity >= 0 ? 4 : 0) +
+      (reworkedQuantity >= 0 ? 3 : 0) +
+      (pointage >= 0 && row[pointage] != null && String(row[pointage]).trim() !== '' ? 3 : 0) +
+      (supplier >= 0 && row[supplier] != null && String(row[supplier]).trim() !== '' ? 2 : 0);
+    const expeditionScore = (expeditionQuantity >= 0 ? 4 : 0) +
+      (city >= 0 && row[city] != null && String(row[city]).trim() !== '' ? 2 : 0) +
+      (entryDock >= 0 && row[entryDock] != null && String(row[entryDock]).trim() !== '' ? 3 : 0);
+    if (receptionScore >= 5 && receptionScore > expeditionScore) return 'REC';
+    if (expeditionScore >= 5 && expeditionScore > receptionScore) return 'EXP';
+    if (sheetKind === 'REC' || sheetKind === 'EXP') return sheetKind;
+    return '';
+  }
+
+  function reworkedPalletStats(rows) {
+    const receptions = rows.filter(row => row.kind === 'REC');
+    const withReceived = receptions.filter(row => row.qty != null);
+    const withReworked = receptions.filter(row => row.reworkedQty != null);
+    const received = withReceived.reduce((sum, row) => sum + row.qty, 0);
+    const reworked = withReworked.reduce((sum, row) => sum + row.reworkedQty, 0);
+    const complete = receptions.length > 0 && withReceived.length === receptions.length &&
+      withReworked.length === receptions.length && received > 0;
+    return {
+      receptions: receptions.length,
+      received,
+      reworked,
+      missingReworked: receptions.length - withReworked.length,
+      missingReceived: receptions.length - withReceived.length,
+      rate: complete ? percentage(reworked, received) : null
+    };
+  }
+
+  return { normalize, cleanCode, normalizeUnit, aggregateQuantitiesByUnit, parseNumber, parseDate, parseClock, durationMinutes, classifyMovement, classifyStock, calculateStockSnapshot, rotationCategory, percentage, durationSummary, operationKey, withoutExistingOperations, uniqueOperations, detectOperationSheetKind, detectOperationRowKind, reworkedPalletStats };
+
   return { normalize, cleanCode, normalizeUnit, aggregateQuantitiesByUnit, parseNumber, parseDate, parseClock, durationMinutes, classifyMovement, classifyStock, calculateStockSnapshot, rotationCategory, percentage, durationSummary, operationKey, withoutExistingOperations, uniqueOperations };
 });

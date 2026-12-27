@@ -673,14 +673,12 @@
 
   /* ------------------------------ IMPORTATION ------------------------------ */
   function pImportHome(v) {
-    v.innerHTML = '<div class="card"><h2>Importation des fichiers</h2><p class="muted">Choisissez le type de fichier à traiter. Vos analyses restent disponibles dans votre historique pendant la navigation.</p><div class="grid cols2">' +
+    v.innerHTML = '<div class="card"><h2>Importation des fichiers</h2><p class="muted">Un seul fichier peut contenir les réceptions et les expéditions. Vos analyses restent disponibles dans votre historique pendant la navigation.</p><div class="grid cols2">' +
       '<div class="card"><h3>Stock Excel</h3><p>Importer un fichier de stock et lancer ses analyses.</p><button class="primary" id="homeStock">Importer Stock Excel</button></div>' +
-      '<div class="card"><h3>REC · Réceptions</h3><p>Importer et consulter les indicateurs des réceptions.</p><button class="primary" id="homeRec">Importer un fichier REC</button></div>' +
-      '<div class="card"><h3>EXP · Expéditions</h3><p>Importer et consulter les indicateurs des expéditions.</p><button class="primary" id="homeExp">Importer un fichier EXP</button></div>' +
+      '<div class="card"><h3>Réceptions et expéditions</h3><p>Analyser automatiquement les feuilles et les colonnes dans un seul fichier Excel.</p><button class="primary" id="homePassation">Importer Excel</button></div>' +
       '<div class="card"><h3>Historique</h3><p>Consulter vos extractions conservées' + (Store.isAdmin ? ' et celles de tous les utilisateurs' : '') + ', puis choisir laquelle ouvrir.</p><button id="homeHistory">Accéder à l’historique</button></div></div></div>';
     $('#homeStock').onclick = () => { location.hash = 'import-stock'; };
-    $('#homeRec').onclick = () => window.LogiUI.open('REC');
-    $('#homeExp').onclick = () => window.LogiUI.open('EXP');
+    $('#homePassation').onclick = () => { location.hash = 'logi-operations'; };
     $('#homeHistory').onclick = () => { location.hash = 'historique'; };
   }
 

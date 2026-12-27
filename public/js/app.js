@@ -474,7 +474,7 @@
   function loadLogisticsScript(src) {
     return new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = src + '?v=20261227-1818';
+      script.src = src + '?v=cb035a4';
       script.onload = resolve;
       script.onerror = () => reject(new Error('Chargement du module impossible : ' + src));
       document.head.appendChild(script);

@@ -34,7 +34,7 @@
 
   function previousMonthStart(iso) {
     const base = parseISO(iso) || todayISO();
-    const date = new Date(Date.UTC(+base.slice(0, 4), +base.slice(5, 7) - 1, 1));
+    const date = new Date(Date.UTC(+base.slice(0, 4), +base.slice(5, 7) - 2, 1));
     return date.toISOString().slice(0, 10);
   }
 

@@ -1990,5 +1990,20 @@
     bindInteractiveTables(host);
   }
 
-  window.LogisticsExperimental = { init, render, destroy: destroyCharts, engine: E };
+  async function reload() {
+    if (!store) throw new Error('Le stockage logistique n’est pas initialisé.');
+    const saved = await store.load();
+    let savedFilter = {};
+    try { savedFilter = JSON.parse(sessionStorage.getItem(filterKey) || '{}'); }
+    catch (error) { console.warn('Lecture des filtres logistiques impossible :', error); }
+    data = Object.assign(defaults(), saved, {
+      settings: Object.assign(defaults().settings, saved.settings || {}, {
+        rotation: Object.assign(defaults().settings.rotation, saved.settings && saved.settings.rotation || {})
+      }),
+      filter: Object.assign(defaults().filter, savedFilter)
+    });
+    clearFilterCaches();
+  }
+
+  window.LogisticsExperimental = { init, render, reload, destroy: destroyCharts, engine: E };
 })();

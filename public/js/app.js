@@ -474,7 +474,7 @@
   function loadLogisticsScript(src) {
     return new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = src + '?v=cb035a4';
+      script.src = src + '?v=20261227-clean';
       script.onload = resolve;
       script.onerror = () => reject(new Error('Chargement du module impossible : ' + src));
       document.head.appendChild(script);
@@ -515,7 +515,31 @@
     const H = state.history.slice().sort((a, b) => b.summary.date.localeCompare(a.summary.date) || b.created - a.created);
     const mode = Store.mode === 'shared' ? (Store.isAdmin ? 'Supabase · Admin' : 'Supabase · User') : 'Mode local (ce navigateur)';
     $('#topActions').innerHTML = '<span class="pill ' + (Store.mode === 'shared' ? 'ok' : 'avertissement') + '" title="' + (Store.mode === 'shared' ? 'Données Supabase protégées par compte ; l’administrateur dispose d’un accès global.' : 'La base partagée n\'est pas disponible : les données restent dans ce navigateur.') + '">' + mode + '</span>' +
+      (Store.mode === 'shared' ? '<button id="btnRefresh" type="button" title="Recharger les données depuis Supabase">Actualiser</button>' : '') +
       (H.length ? '<label class="small muted">Extraction <select id="extSel"><option value=""' + (!state.cur ? ' selected' : '') + '>Choisir dans l’historique…</option>' + H.map(h => '<option value="' + esc(h.id) + '"' + (state.cur && state.cur.id === h.id ? ' selected' : '') + '>' + fdate(h.summary.date) + ' – ' + esc(h.summary.fileName) + '</option>').join('') + '</select></label>' : '');
+    const refresh = $('#btnRefresh');
+    if (refresh) refresh.onclick = async () => {
+      refresh.disabled = true;
+      refresh.setAttribute('aria-busy', 'true');
+      refresh.textContent = 'Actualisation…';
+      try {
+        state.history = await Store.list();
+        state.cur = null;
+        await ensureCur();
+        buildNav();
+        buildTopActions();
+        if (window.LogisticsExperimental && typeof window.LogisticsExperimental.reload === 'function') {
+          await window.LogisticsExperimental.reload();
+        }
+        toast('Données actualisées depuis Supabase');
+        go();
+      } catch (error) {
+        refresh.disabled = false;
+        refresh.removeAttribute('aria-busy');
+        refresh.textContent = 'Actualiser';
+        toast('Actualisation impossible : ' + (error && error.message || error));
+      }
+    };
     const sel = $('#extSel'); if (sel) sel.onchange = () => { if (sel.value) openEntry(sel.value, true); };
     if (window.PILOTAGE_BACKEND && window.PILOTAGE_BACKEND.signOut) { const who = window.PILOTAGE_BACKEND.who ? window.PILOTAGE_BACKEND.who() : ''; $('#topActions').insertAdjacentHTML('beforeend', '<span class="small muted">' + esc(who) + '</span><button id="btnOut">Se déconnecter</button>'); $('#btnOut').onclick = async () => { try { await window.PILOTAGE_BACKEND.signOut(); } catch (e) { toast('Déconnexion impossible : ' + (e && e.message || e)); } }; }
   }

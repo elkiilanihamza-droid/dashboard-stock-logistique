@@ -121,6 +121,9 @@
 
   /* -------------------------------- état ------------------------------- */
   const state = { config: E.defaultConfig(), filter: E.emptyFilter(), cur: null, history: [], imp: null, sim: { per: 24, n: 1 }, tab: {}, compare: { a: null, b: null }, charts: [], tables: {}, expFilter: 'Tous', page: 'import' };
+  const routeStateKey = 'pilotageRoute';
+  const routeScrollPositions = new Map();
+  let routeIndex = null, routeSequence = -1, routeHash = '', routeScrollTimer = null;
 
   const PAGES = [
     { id: 'import', label: 'Importation des fichiers', ico: '⇪' },
@@ -143,6 +146,26 @@
     { id: 'utilisateurs', label: 'Gestion des utilisateurs', ico: '♙', admin: true },
     { id: 'parametres', label: 'Paramètres', ico: '⚙' }
   ];
+
+  function currentRouteEntry() {
+    const current = history.state;
+    return current && typeof current === 'object' ? current[routeStateKey] : null;
+  }
+  function saveRouteEntry(page, index, scrollY) {
+    const current = history.state && typeof history.state === 'object' ? history.state : {};
+    history.replaceState(Object.assign({}, current, {
+      [routeStateKey]: { page, index, scrollY: Math.max(0, Number(scrollY) || 0) }
+    }), '', location.href);
+  }
+  function saveRouteScroll() {
+    if (routeIndex === null) return;
+    const scrollY = window.scrollY;
+    routeScrollPositions.set(routeIndex, scrollY);
+    const entry = currentRouteEntry();
+    if (entry && entry.index === routeIndex && entry.page === state.page) {
+      saveRouteEntry(entry.page, entry.index, scrollY);
+    }
+  }
 
   function askConfirm(message, okLabel, cancelLabel) {
     return new Promise(res => {
@@ -457,15 +480,43 @@
     if (window.PILOTAGE_BACKEND && window.PILOTAGE_BACKEND.signOut) { const who = window.PILOTAGE_BACKEND.who ? window.PILOTAGE_BACKEND.who() : ''; $('#topActions').insertAdjacentHTML('beforeend', '<span class="small muted">' + esc(who) + '</span><button id="btnOut">Se déconnecter</button>'); $('#btnOut').onclick = async () => { try { await window.PILOTAGE_BACKEND.signOut(); } catch (e) { toast('Déconnexion impossible : ' + (e && e.message || e)); } }; }
   }
   function go() {
-    const id = (location.hash || '#import').slice(1); const p = PAGES.find(x => x.id === id) || PAGES[0];
+    const hash = location.hash || '#import';
+    const id = hash.slice(1); const p = PAGES.find(x => x.id === id) || PAGES[0];
+    const entry = currentRouteEntry();
+    const sameEntry = !!(entry && entry.page === p.id && entry.index === routeIndex && hash === routeHash);
+    if (routeIndex !== null) routeScrollPositions.set(routeIndex, window.scrollY);
+    if (entry && entry.page === p.id && Number.isInteger(entry.index)) routeIndex = entry.index;
+    else {
+      routeIndex = routeIndex === null ? 0 : routeSequence + 1;
+      saveRouteEntry(p.id, routeIndex, 0);
+    }
+    routeSequence = Math.max(routeSequence, routeIndex);
+    const savedScroll = routeScrollPositions.has(routeIndex) ? routeScrollPositions.get(routeIndex)
+      : entry && entry.page === p.id ? entry.scrollY : 0;
+    const targetScroll = sameEntry ? window.scrollY : Math.max(0, Number(savedScroll) || 0);
+    routeHash = hash;
     if (state.page === 'logistique' && p.id !== 'logistique' && window.LogiUI && window.LogiUI.destroy) window.LogiUI.destroy();
     state.page = p.id; $('#pageTitle').textContent = p.label; killCharts(); buildNav(); buildTopActions();
+    const pageBack = $('#pageBack');
+    if (pageBack) {
+      const isOperationPage = !!p.needs || p.id === 'logistique';
+      pageBack.hidden = !isOperationPage;
+      const current = currentRouteEntry();
+      const hasAppPrevious = !!(current && current.index > 0);
+      pageBack.title = hasAppPrevious ? 'Retour à la page précédente' : 'Retour à la liste des opérations';
+      pageBack.setAttribute('aria-label', pageBack.title);
+      pageBack.onclick = () => {
+        const route = currentRouteEntry();
+        if (route && route.page === state.page && route.index > 0) history.back();
+        else if (state.page !== 'historique') location.hash = 'historique';
+      };
+    }
     if (state.cur && p.id !== 'alertes') computeAlerts().then(() => { if (state.page !== 'alertes') buildNav(); }, () => {});
     const v = $('#view');
-    if (p.admin && !Store.canWrite) { v.innerHTML = '<div class="card empty"><h2>Accès réservé</h2><p>Cette fonctionnalité est réservée aux administrateurs.</p></div>'; return; }
-    if (p.needs && !state.cur) { v.innerHTML = '<div class="card empty"><h2>Aucune extraction sélectionnée</h2><p>Ouvrez une extraction depuis votre historique pour lancer les analyses.</p><button class="primary" id="goImport">Importer un fichier Stock Excel</button> <button id="goHistory">Choisir dans l’historique</button></div>'; $('#goImport').onclick = () => { location.hash = 'import-stock'; }; $('#goHistory').onclick = () => { location.hash = 'historique'; }; return; }
+    if (p.admin && !Store.canWrite) { v.innerHTML = '<div class="card empty"><h2>Accès réservé</h2><p>Cette fonctionnalité est réservée aux administrateurs.</p></div>'; window.scrollTo(0, targetScroll); return; }
+    if (p.needs && !state.cur) { v.innerHTML = '<div class="card empty"><h2>Aucune extraction sélectionnée</h2><p>Ouvrez une extraction depuis votre historique pour lancer les analyses.</p><button class="primary" id="goImport">Importer un fichier Stock Excel</button> <button id="goHistory">Choisir dans l’historique</button></div>'; $('#goImport').onclick = () => { location.hash = 'import-stock'; }; $('#goHistory').onclick = () => { location.hash = 'historique'; }; window.scrollTo(0, targetScroll); return; }
     ({ import: pImportHome, 'import-stock': pImport, logistique: v => window.LogiUI.render(v), dashboard: pDashboard, stock: pStock, contenants: pContenants, blocage: pBlocage, occupation: pOccupation, emplacements: pEmplacements, familles: pFamilles, palettes: pPalettes, peremption: pPeremption, simulateur: pSimulateur, anomalies: pAnomalies, historique: pHistorique, parametres: pParametres, alertes: pAlertes, journal: pJournal, utilisateurs: pUtilisateurs })[p.id](v);
-    window.scrollTo(0, 0);
+    window.scrollTo(0, targetScroll);
   }
   function tabs(v, id, list, render) {
     const cur = state.tab[id] || list[0][0];
@@ -1147,6 +1198,13 @@
   }
   async function init() {
     $('#burger').onclick = () => $('#sidebar').classList.toggle('open');
+    history.scrollRestoration = 'manual';
+    window.addEventListener('scroll', () => {
+      if (routeIndex === null) return;
+      routeScrollPositions.set(routeIndex, window.scrollY);
+      clearTimeout(routeScrollTimer);
+      routeScrollTimer = setTimeout(saveRouteScroll, 150);
+    }, { passive: true });
     window.addEventListener('hashchange', go);
     let tt; const retheme = () => { clearTimeout(tt); tt = setTimeout(go, 150); };
     try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', retheme); new MutationObserver(retheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] }); } catch (e) { /* ignoré */ }

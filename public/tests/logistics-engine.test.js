@@ -189,6 +189,22 @@
     equal(result.duplicateKeys.length, 1);
     equal(result.accepted.length, 3);
   });
+  test('les palettes refaites restent distinctes des palettes réceptionnées', () => {
+    const rows = [
+      { id: 'a1', importId: 'file-a', date: '2026-12-26', client: 'LG', clientId: 'lg', kind: 'REC', number: '42', qty: 30, reworkedQty: 4 },
+      { id: 'b1', importId: 'file-b', date: '2026-12-26', client: 'LG', clientId: 'lg', kind: 'REC', number: '42', qty: 30, reworkedQty: 4 },
+      { id: 'c1', importId: 'file-c', date: '2026-12-26', client: 'LG', clientId: 'lg', kind: 'REC', number: '43', qty: 20, reworkedQty: null }
+    ];
+    const operations = E.uniqueOperations(rows);
+    equal(operations.length, 2);
+    const complete = operations.find(operation => operation.number === '42');
+    const missing = operations.find(operation => operation.number === '43');
+    equal(complete.qty, 30);
+    equal(complete.reworkedQty, 4);
+    equal(complete.validReworkedQty, 1);
+    equal(missing.reworkedQty, 0);
+    equal(missing.validReworkedQty, 0);
+  });
   test('plusieurs lignes et exports qui se recouvrent comptent une seule opération', () => {
     const rows = [
       { id: 'a1', importId: 'file-a', date: '2026-12-26', client: 'LG', clientId: 'lg', kind: 'EXP', number: '42', qty: 10 },

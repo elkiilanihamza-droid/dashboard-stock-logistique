@@ -261,6 +261,7 @@
         key, date: row.date, client: row.client, clientId: row.clientId, kind: row.kind, number: row.number || '',
         status: row.status || '',
         shift: row.shift || '', shifts: new Set(), rows: [], qty: 0, validQty: 0,
+        reworkedQty: 0, validReworkedQty: 0,
         startTime: row.startTime || '', endTime: row.endTime || '',
         durationMinutes: row.durationMinutes == null ? null : row.durationMinutes,
         durationMissing: row.durationMinutes == null
@@ -276,6 +277,10 @@
         operation.qty += row.qty;
         operation.validQty += 1;
       }
+      if (row.reworkedQty != null) {
+        operation.reworkedQty += row.reworkedQty;
+        operation.validReworkedQty += 1;
+      }
       if (operation.durationMinutes == null && row.durationMinutes != null) operation.durationMinutes = row.durationMinutes;
       operation.durationMissing = operation.durationMinutes == null;
     });
@@ -286,7 +291,7 @@
         if (!sourceRows.has(source)) sourceRows.set(source, new Map());
         const signature = JSON.stringify([
           row.partner, row.qty, row.status, row.shift, row.shiftUnload, row.shiftPut,
-          row.shiftPrep, row.comment, row.durationMinutes
+          row.shiftPrep, row.comment, row.durationMinutes, row.reworkedQty
         ]);
         const counts = sourceRows.get(source);
         counts.set(signature, (counts.get(signature) || 0) + 1);
@@ -299,7 +304,7 @@
       operation.rows = operation.rows.filter(row => {
         const signature = JSON.stringify([
           row.partner, row.qty, row.status, row.shift, row.shiftUnload, row.shiftPut,
-          row.shiftPrep, row.comment, row.durationMinutes
+          row.shiftPrep, row.comment, row.durationMinutes, row.reworkedQty
         ]);
         const next = (seen.get(signature) || 0) + 1;
         seen.set(signature, next);
@@ -307,10 +312,16 @@
       });
       operation.qty = 0;
       operation.validQty = 0;
+      operation.reworkedQty = 0;
+      operation.validReworkedQty = 0;
       operation.rows.forEach(row => {
         if (row.qty != null) {
           operation.qty += row.qty;
           operation.validQty += 1;
+        }
+        if (row.reworkedQty != null) {
+          operation.reworkedQty += row.reworkedQty;
+          operation.validReworkedQty += 1;
         }
       });
       return operation;

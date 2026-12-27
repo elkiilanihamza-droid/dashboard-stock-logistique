@@ -528,6 +528,7 @@
       endDate: -1,
       number: headerIndex(headers, ['N° de bon', 'No de bon', 'N de bon']),
       quantity: headerIndex(headers, ['Quantité réc', 'Quantite rec']),
+      reworkedQty: headerIndex(headers, ['Quantité Pal refaite', 'Quantité palettes refaites', 'Palettes refaites', 'Nombre de palettes refaites', 'Palettes refaites en réception']),
       start: headerIndex(headers, ['Heure pointage']),
       end: headerIndex(headers, ['Heure Sortie Quai']),
       status: headerIndex(headers, ['État de réception', 'Etat de reception']),
@@ -583,11 +584,17 @@
       const duration = isLoaded
         ? E.durationMinutes(startDate || operationDate, read(row, 'start'), read(row, 'end'), read(row, 'endDate'))
         : null;
+      const reworkedValue = rec ? read(row, 'reworkedQty') : null;
+      const reworkedParsed = reworkedValue == null || String(reworkedValue).trim() === ''
+        ? null : E.parseNumber(reworkedValue);
+      const reworkedInvalid = reworkedParsed != null && (!Number.isInteger(reworkedParsed) || reworkedParsed < 0);
       const owner = String(read(row, 'owner') == null ? '' : read(row, 'owner')).trim();
       records.push({
         id: `${fileName}:${kind}:${index + 2}`, clientId: '', client: '', owner,
         kind, date: operationDate, startDate, number,
         qty: E.parseNumber(read(row, 'quantity')),
+        reworkedQty: reworkedParsed != null && !reworkedInvalid ? reworkedParsed : null,
+        reworkedInvalid,
         startTime: clockText(read(row, 'start')), endTime: clockText(read(row, 'end')),
         durationMinutes: duration, durationMissing: isLoaded && duration == null,
         status, shift: String(read(row, 'shiftMain') == null ? '' : read(row, 'shiftMain')).trim(),
@@ -610,7 +617,7 @@
       return matches.length > 1 ? `${header} (colonne ${matches.indexOf(index) + 1}/${matches.length})` : header;
     };
     const labels = kind === 'REC'
-      ? [['Date opération', map.operationDate], ['N° opération', map.number], ['Pointage parking', map.start], ['Sortie camion', map.end], ['Palettes reçues', map.quantity], ['Shift réception', map.shiftMain], ['Client', map.owner]]
+      ? [['Date opération', map.operationDate], ['N° opération', map.number], ['Pointage parking', map.start], ['Sortie camion', map.end], ['Palettes reçues', map.quantity], ['Palettes refaites', map.reworkedQty], ['Shift réception', map.shiftMain], ['Client', map.owner]]
       : [['Date opération', map.operationDate], ['Date de début', map.startDate], ['Date de sortie', map.endDate], ['N° opération', map.number], ['Entrée quai', map.start], ['Sortie quai', map.end], ['Palettes', map.quantity], ['Shift chargement', map.shiftMain], ['Client', map.owner]];
     return `<ul class="small">${labels.map(([label, index]) => `<li><b>${esc(label)} :</b> ${esc(name(index))}</li>`).join('')}</ul>`;
   }
@@ -775,6 +782,17 @@
     const recAverage = average(recOps), expAverage = average(loadedExp);
     const totalValidDurations = recDurations.valid + expDurations.valid;
     const totalExceedances = recDurations.exceeded + expDurations.exceeded;
+    const reworkedValid = recOps.filter(operation => operation.validReworkedQty > 0);
+    const reworkedMissing = recOps.filter(operation => operation.validReworkedQty === 0).length;
+    const reworkedInvalid = recOps.reduce((sum, operation) =>
+      sum + operation.rows.filter(row => row.reworkedInvalid).length, 0);
+    const reworkedTotal = reworkedValid.reduce((sum, operation) => sum + operation.reworkedQty, 0);
+    const receivedValid = recOps.filter(operation => operation.validQty > 0);
+    const receivedMissing = recOps.length - receivedValid.length;
+    const receivedTotal = receivedValid.reduce((sum, operation) => sum + operation.qty, 0);
+    const reworkedComplete = reworkedMissing === 0 && receivedMissing === 0 && reworkedInvalid === 0;
+    const reworkedRate = reworkedComplete && receivedTotal > 0
+      ? E.percentage(reworkedTotal, receivedTotal) : null;
     const byShift = new Map();
     allOps.forEach(operation => {
       const shift = operation.shift || 'Non renseigné';
@@ -803,6 +821,7 @@
       { key: 'endTime', label: 'Heure de fin', value: operation => operation.endTime || 'Donnée manquante' },
       { key: 'durationMinutes', label: 'Durée (min)', value: operation => operation.durationMinutes == null ? 'Donnée manquante' : fmt(operation.durationMinutes) },
       { key: 'qty', label: 'Palettes', value: operation => operation.validQty ? fmt(operation.qty) : 'Donnée manquante' },
+      { key: 'reworkedQty', label: 'Palettes refaites', value: operation => operation.validReworkedQty ? fmt(operation.reworkedQty) : 'Donnée manquante' },
       { key: 'limit', label: 'Seuil', value: operation => operation.kind === 'REC' ? '60 min' : '120 min' },
       { key: 'alert', label: 'Dépassement', value: operation => operation.durationMinutes == null ? 'Donnée manquante' : operation.durationMinutes > (operation.kind === 'REC' ? 60 : 120) ? 'Oui' : 'Non' },
       { key: 'partner', label: 'Fournisseur / Ville' },
@@ -812,6 +831,7 @@
     const details = {
       'rec-share': detail('Détail — réceptions', `${recOps.length} / ${totalOps} opérations distinctes`, recOps),
       'exp-share': detail('Détail — expéditions', `${expOps.length} / ${totalOps} opérations distinctes`, expOps),
+      'rec-reworked': detail('Palettes refaites en réception', `${fmt(reworkedTotal)} palette(s) refaites · ${reworkedRate == null ? 'taux N/A' : `${percentText(reworkedTotal, receivedTotal)} · ${fmt(reworkedTotal)} / ${fmt(receivedTotal)} palettes réceptionnées`}`, recOps),
       'rec-compliance': detail('Réceptions conformes (≤ 60 min)', `${recDurations.within} / ${recDurations.valid} durées valides`, recOps.filter(row => row.durationMinutes != null && row.durationMinutes <= 60)),
       'rec-exceed': detail('Réceptions en dépassement (> 60 min)', `${recDurations.exceeded} / ${recDurations.valid} durées valides`, recOps.filter(row => row.durationMinutes != null && row.durationMinutes > 60)),
       'rec-missing': detail('Réceptions sans durée calculable', `${recDurations.missing} / ${recDurations.total} opérations`, recOps.filter(row => row.durationMinutes == null)),
@@ -839,6 +859,7 @@
       <div class="grid kpis">
         ${kpi('Part des réceptions', fmt(recOps.length), percentageDetails(recOps.length, totalOps, 'opérations'), 'rec-share')}
         ${kpi('Part des expéditions', fmt(expOps.length), percentageDetails(expOps.length, totalOps, 'opérations'), 'exp-share')}
+        ${kpi('Palettes refaites en réception', fmt(reworkedTotal), reworkedRate == null ? `${reworkedMissing} réception(s) sans donnée; taux N/A` : `${percentText(reworkedTotal, receivedTotal)} · ${fmt(reworkedTotal)} / ${fmt(receivedTotal)} palettes réceptionnées`, 'rec-reworked')}
         ${kpi('Conformité réception', `${fmt(recDurations.within)} / ${fmt(recDurations.valid)}`, `${percentText(recDurations.within, recDurations.valid)} · dénominateur : durées valides`, 'rec-compliance')}
         ${kpi('Dépassement réception', fmt(recDurations.exceeded), percentageDetails(recDurations.exceeded, recDurations.valid, 'durées valides'), 'rec-exceed')}
         ${kpi('Durées manquantes REC', fmt(recDurations.missing), `${recDurations.missing} / ${recDurations.total} opérations; exclues des taux`, 'rec-missing')}
@@ -868,6 +889,17 @@
       </div>
       <div class="card"><h3>Parts par shift — opérations et palettes calculées séparément</h3>${tableMarkup(shiftColumns, shifts)}</div>
       <div class="card"><h3>Détails et dépassements</h3>${exportButton('expExportOperations')} ${tableMarkup(columns, allOps)}</div>
+      <div class="card"><h3>Palettes refaites par réception</h3>
+        <p class="muted small">Saisie manuelle uniquement si la colonne du fichier est absente ou vide. Une valeur manquante reste manquante, jamais zéro.</p>
+        ${tableMarkup([
+          { key: 'number', label: 'N° opération' },
+          { key: 'date', label: 'Date' },
+          { key: 'client', label: 'Client', value: row => clientName(row.clientId) },
+          { key: 'qty', label: 'Palettes réceptionnées', value: row => row.validQty ? fmt(row.qty) : 'Donnée manquante' },
+          { key: 'reworkedQty', label: 'Palettes refaites', value: row => row.validReworkedQty ? fmt(row.reworkedQty) : 'Donnée manquante' }
+        ], recOps)}
+        ${recOps.length ? `<div class="tbl-tools">${recOps.map(row => `<label>${esc(row.number || 'Réception')} · ${esc(row.date)} · ${esc(clientName(row.clientId))}<input type="number" min="0" step="1" data-reworked-key="${esc(row.key)}" value="${row.validReworkedQty ? esc(row.reworkedQty) : ''}" placeholder="Manquant"></label>`).join('')}</div>` : ''}
+      </div>
       <div class="card"><h3>Importer le classeur de passation</h3>${fileInput('handoverFile')}<p>Un seul fichier XLS/XLSX avec les feuilles Réceptions et Expéditions. « Listes » fournit les valeurs de référence des shifts; elle n’est jamais comptée comme activité.</p><p class="muted small">Pour chaque feuille, attribuez explicitement son client si aucun champ Client/Propriétaire n’existe. Fournisseur et Ville ne sont pas des correspondances client.</p></div>`);
     mountDoughnutChart('opCompareChart', ['Réceptions', 'Expéditions'], [recOps.length, expOps.length], ['#1f9d6b', '#2f7dd1']);
     mountDoughnutChart('recComplianceChart', ['Conformes (≤ 60 min)', 'Dépassements (> 60 min)'], [recDurations.within, recDurations.exceeded], recRateColor);
@@ -880,6 +912,28 @@
     mountLineChart('weeklyTrendChart', weekly.labels, weekly.datasets);
     mountLineChart('monthlyTrendChart', monthly.labels, monthly.datasets);
     bindKpiDetails(host, details, 'opsKpiDetails');
+    host.querySelectorAll('[data-reworked-key]').forEach(input => {
+      input.onchange = async () => {
+        const text = input.value.trim();
+        if (text !== '' && (!/^\d+$/.test(text) || Number(text) < 0)) {
+          input.value = '';
+          host.insertAdjacentHTML('afterbegin', '<div class="note bad">Nombre de palettes refaites invalide : saisissez un entier positif ou laissez vide si la donnée est manquante.</div>');
+          return;
+        }
+        const value = text === '' ? null : Number(text);
+        const operationKey = input.dataset.reworkedKey;
+        data.operations.filter(row => E.operationKey(row) === operationKey).forEach(row => {
+          row.reworkedQty = value;
+          row.reworkedInvalid = false;
+        });
+        try {
+          await persist();
+          render(activePage, host);
+        } catch (error) {
+          host.insertAdjacentHTML('afterbegin', `<div class="note bad">Saisie des palettes refaites non enregistrée : ${esc(error.message || error)}</div>`);
+        }
+      };
+    });
     operationImport(host);
     host.querySelector('#expExportOperations').onclick = () => sheetExport('operations-filtrees.xlsx', columns, allOps);
   }
@@ -1726,6 +1780,12 @@
     const exp = E.uniqueOperations(operations.filter(row => row.kind === 'EXP'));
     const allOps = rec.concat(exp);
     const totalOps = allOps.length;
+    const reworkedTotal = rec.reduce((sum, operation) => sum + (operation.validReworkedQty ? operation.reworkedQty : 0), 0);
+    const reworkedMissing = rec.filter(operation => operation.validReworkedQty === 0).length;
+    const receivedTotal = rec.reduce((sum, operation) => sum + (operation.validQty ? operation.qty : 0), 0);
+    const receivedMissing = rec.filter(operation => operation.validQty === 0).length;
+    const reworkedRate = reworkedMissing === 0 && receivedMissing === 0 && receivedTotal > 0
+      ? E.percentage(reworkedTotal, receivedTotal) : null;
     const movements = filteredRecords(data.movements);
     const exits = movements.filter(row => row.flow === 'out' && !row.needsReview);
     const inbound = movements.filter(row => row.flow === 'in' && !row.needsReview);
@@ -1748,6 +1808,10 @@
     const details = {
       'overview-rec': { title: 'Réceptions distinctes', summary: `${rec.length} / ${totalOps} opérations`, columns: opColumns, rows: rec },
       'overview-exp': { title: 'Expéditions distinctes', summary: `${exp.length} / ${totalOps} opérations`, columns: opColumns, rows: exp },
+      'overview-reworked': { title: 'Palettes refaites en réception', summary: `${fmt(reworkedTotal)} palette(s) · taux ${reworkedRate == null ? 'N/A' : `${fmt(reworkedRate)} %`}`, columns: opColumns.concat([
+        { key: 'qty', label: 'Palettes réceptionnées', value: row => row.validQty ? fmt(row.qty) : 'Donnée manquante' },
+        { key: 'reworkedQty', label: 'Palettes refaites', value: row => row.validReworkedQty ? fmt(row.reworkedQty) : 'Donnée manquante' }
+      ]), rows: rec },
       'overview-movements': { title: 'Mouvements filtrés', summary: `${movements.length} lignes de mouvement`, columns: movementColumns, rows: movements },
       'overview-exits': { title: 'Sorties validées', summary: `${exits.length} / ${inbound.length + exits.length} flux validés`, columns: movementColumns, rows: exits }
     };
@@ -1756,6 +1820,7 @@
       <div class="grid kpis">
         ${kpi('Réceptions distinctes', fmt(rec.length), `${percentText(rec.length, totalOps)} · ${rec.length} / ${totalOps} opérations`, 'overview-rec')}
         ${kpi('Expéditions distinctes', fmt(exp.length), `${percentText(exp.length, totalOps)} · ${exp.length} / ${totalOps} opérations`, 'overview-exp')}
+        ${kpi('Palettes refaites en réception', fmt(reworkedTotal), reworkedRate == null ? `${reworkedMissing + receivedMissing} donnée(s) manquante(s); taux N/A` : `${fmt(reworkedRate)} % · ${fmt(reworkedTotal)} / ${fmt(receivedTotal)} palettes réceptionnées`, 'overview-reworked')}
         ${kpi('Activité dominante', comparison, `${fmt(Math.max(rec.length, exp.length))} / ${fmt(totalOps)} opérations`)}
         ${kpi('Mouvements', fmt(movements.length), `${movements.length} lignes filtrées`, 'overview-movements')}
         ${kpi('Sorties validées', fmt(exits.length), `${percentText(exits.length, inbound.length + exits.length)} · ${exits.length} / ${inbound.length + exits.length} flux validés`, 'overview-exits')}

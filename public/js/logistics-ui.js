@@ -224,7 +224,7 @@
     const canvas = document.getElementById(canvasId);
     if (!canvas || !window.Chart) return;
     const mount = () => {
-      if (canvas.isConnected) charts.push(new Chart(canvas, createConfig()));
+      if (canvas.isConnected) charts.push(new Chart(canvas, window.ChartAnalytics.enhanceConfig(createConfig())));
     };
     if (!window.IntersectionObserver) {
       mount();

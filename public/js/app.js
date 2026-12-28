@@ -304,8 +304,8 @@
       { key: 'type', label: 'Type' }, { key: 'severity', label: 'Gravité', html: r => '<span class="pill ' + r.severity + '">' + r.severity + '</span>' },
       { key: 'message', label: 'Détail' }, { key: 'container', label: 'Contenant' }, { key: 'location', label: 'Emplacement' }, { key: 'produit', label: 'Produit' }, { key: 'row', label: 'Ligne Excel', num: true }], rows: res.anomalies };
     const CA = E.analyzeContainers(res, null), BA = E.analyzeBlocking(res, null);
-    D.ctypes = { title: 'Types de contenants', cols: [{ key: 'type', label: 'Type de contenant' }, num('containers', 'Contenants distincts'), num('palettes', 'Palettes'), { key: 'pct', label: '% du total', num: true, val: r => Math.round(r.pct * 100) / 100 }, num('qty', 'Quantité (toutes unités)'), { key: 'u', label: 'Détail par unité', val: r => brk(r.units) }, num('articles', 'Articles'), { key: 'fam', label: 'Par famille', val: r => brk(r.byFam) }, { key: 'zone', label: 'Par zone', val: r => brk(r.byZone) }], rows: CA.types };
-    D.blocTypes = { title: 'Types de blocage', cols: [{ key: 'type', label: 'Type de blocage' }, num('palettes', 'Palettes'), { key: 'pct', label: '% des palettes bloquées', num: true, val: r => Math.round(r.pct * 100) / 100 }, num('articles', 'Produits'), num('lots', 'Lots'), num('qty', 'Quantité (toutes unités)'), { key: 'fam', label: 'Par famille', val: r => brk(r.byFam) }, { key: 'zone', label: 'Par zone', val: r => brk(r.byZone) }], rows: BA.available ? BA.types : [] };
+    D.ctypes = { title: 'Types de contenants', cols: [{ key: 'type', label: 'Type de contenant' }, num('containers', 'Contenants distincts'), num('palettes', 'Palettes'), { key: 'pct', label: '% du total', num: true, val: r => Math.round(r.pct * 100) / 100 }, num('qty', 'Quantité (toutes unités)'), { key: 'u', label: 'Détail par unité', val: r => brk(r.units) }, num('articles', 'Articles'), { key: 'fam', label: 'Par famille', val: r => brk(r.byFam, true) }, { key: 'zone', label: 'Par zone', val: r => brk(r.byZone, true) }], rows: CA.types };
+    D.blocTypes = { title: 'Types de blocage', cols: [{ key: 'type', label: 'Type de blocage' }, num('palettes', 'Palettes'), { key: 'pct', label: '% des palettes bloquées', num: true, val: r => Math.round(r.pct * 100) / 100 }, num('articles', 'Produits'), num('lots', 'Lots'), num('qty', 'Quantité (toutes unités)'), { key: 'fam', label: 'Par famille', val: r => brk(r.byFam, true) }, { key: 'zone', label: 'Par zone', val: r => brk(r.byZone, true) }], rows: BA.available ? BA.types : [] };
     D.blocCont = { title: 'Contenants bloqués', cols: [{ key: 'contenant', label: 'Contenant' }, { key: 'ctype', label: 'Type de contenant' }, { key: 'famille', label: 'Famille' }, { key: 'blocage', label: 'Type(s) de blocage' }, num('produits', 'Produits'), num('lots', 'Lots'), num('lignes', 'Lignes'), { key: 'emplacement', label: 'Emplacement(s)' }, num('qty', 'Quantité')], rows: BA.available ? BA.contRows : [] };
     D.blocLignes = { title: 'Lignes bloquées', cols: [{ key: 'contenant', label: 'Contenant' }, { key: 'ctype', label: 'Type contenant' }, { key: 'produit', label: 'Produit' }, { key: 'description', label: 'Description' }, { key: 'famille', label: 'Famille' }, { key: 'lot', label: 'Lot' }, num('qty', 'Quantité'), { key: 'unite', label: 'Unité' }, { key: 'emplacement', label: 'Emplacement' }, { key: 'blocage', label: 'Type de blocage' }, { key: 'dr', label: 'Date de réception', val: r => r.dateReception ? fdate(r.dateReception) : '' }, { key: 'dlc', label: 'Date limite conso.', val: r => r.dlc ? fdate(r.dlc) : '' }], rows: BA.available ? BA.lineRows : [] };
     D.validation = { title: 'Validation des calculs', cols: [{ key: 'name', label: 'Contrôle' }, { key: 'res', label: 'Résultat', val: r => r.pass ? 'OK' : 'ÉCHEC' }, { key: 'detail', label: 'Détail' }], rows: res.checks };
@@ -466,7 +466,7 @@
     const el = document.getElementById(id); if (!el) return;
     Chart.defaults.color = cssv('--muted'); Chart.defaults.borderColor = cssv('--line'); Chart.defaults.elements.arc.borderColor = cssv('--card'); Chart.defaults.font.family = cssv('--font');
     cfg.options = Object.assign({ responsive: true, maintainAspectRatio: false, animation: { duration: 400 }, plugins: { legend: { position: 'bottom' } } }, cfg.options || {});
-    const ch = new Chart(el, cfg); state.charts.push(ch); return ch;
+    const ch = new Chart(el, window.ChartAnalytics.enhanceConfig(cfg)); state.charts.push(ch); return ch;
   }
   function noData(id, msg) { const el = document.getElementById(id); if (el) el.parentNode.innerHTML = '<div class="empty">' + esc(msg) + '</div>'; }
 
@@ -474,7 +474,7 @@
   function loadLogisticsScript(src) {
     return new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = src + '?v=20261227-date';
+      script.src = src + '?v=20261228-charts';
       script.onload = resolve;
       script.onerror = () => reject(new Error('Chargement du module impossible : ' + src));
       document.head.appendChild(script);
@@ -805,8 +805,9 @@
   function pPeremption(v) {
     const res = state.cur.res, D = datasets(res);
     if (res.columns.dlc === null || res.columns.dlc === undefined) { v.innerHTML = '<div class="note bad">Colonne « Date limite consom » absente du fichier : analyse de péremption indisponible.</div>'; return; }
+    const expiryShares = window.ChartAnalytics.percentages(E.EXPIRY_ORDER.map(k => res.expiryLinesCount[k]));
     v.innerHTML = '<p class="muted small">Date de référence : ' + fdate(res.refDate) + '. Périmé : avant cette date ; Critique ≤ 30 j ; Urgent ≤ 90 j ; À surveiller ≤ 6 mois ; Conforme au-delà ; « Sans date » n\'est jamais considéré conforme.</p><div class="grid kpis" style="margin-bottom:16px">' +
-      E.EXPIRY_ORDER.map(k => '<div class="kpi" style="border-left-color:' + EXP_COLORS[k] + ';cursor:pointer" data-cat="' + k + '"><div class="l">' + k + '</div><div class="v">' + fmt(res.expiryLinesCount[k]) + '</div><div class="s">' + fmt(res.expiryLotsCount[k]) + ' lot(s) distinct(s)</div></div>').join('') + '</div>' +
+      E.EXPIRY_ORDER.map((k, i) => '<div class="kpi" style="border-left-color:' + EXP_COLORS[k] + ';cursor:pointer" data-cat="' + k + '"><div class="l">' + k + '</div><div class="v">' + fmt(res.expiryLinesCount[k]) + '</div><div class="s">' + pct(expiryShares[i]) + ' des lignes · ' + fmt(res.expiryLotsCount[k]) + ' lot(s) distinct(s)</div></div>').join('') + '</div>' +
       '<div class="grid cols2"><div class="card"><div class="chart-wrap"><canvas id="chP"></canvas></div></div><div class="card"><div class="note info">Cliquez sur une catégorie pour filtrer le tableau.</div></div></div><div class="card"><div id="tbl"></div></div>';
     chart('chP', { type: 'bar', data: { labels: E.EXPIRY_ORDER, datasets: [{ label: 'Lignes', data: E.EXPIRY_ORDER.map(k => res.expiryLinesCount[k]), backgroundColor: E.EXPIRY_ORDER.map(k => EXP_COLORS[k]) }] }, options: { plugins: { legend: { display: false } } } });
     const t = makeTable($('#tbl'), 'peremption', D.peremption.cols, D.peremption.rows, { sheet: 'Péremption', rowClass: r => (r.categorie === 'Périmé' || r.categorie === 'Critique') ? 'row-bad' : (r.categorie === 'Urgent' ? 'row-warn' : ''), filters: [{ key: 'categorie', label: 'Catégorie', options: E.EXPIRY_ORDER }] });
@@ -828,7 +829,11 @@
     $('[data-reset]', host).onclick = () => { state.filter = E.emptyFilter(); filterBar(host, res, onChange); };
     run();
   }
-  const brk = o => Object.keys(o || {}).sort((a, b) => o[b] - o[a]).map(k => k + ' : ' + fmt(o[k])).join(' ; ');
+  const brk = (o, shares) => {
+    const keys = Object.keys(o || {}).sort((a, b) => o[b] - o[a]);
+    const parts = shares ? window.ChartAnalytics.percentages(keys.map(k => o[k])) : [];
+    return keys.map((k, i) => k + ' : ' + fmt(o[k]) + (shares ? ' (' + pct(parts[i]) + ')' : '')).join(' ; ');
+  };
   const colorFor = (label, i) => label === 'Non identifié' ? '#8a94a6' : (label === 'Types multiples' ? '#d2576b' : (label === 'Sans blocage' ? '#1f9d6b' : (label === 'Non renseigné' ? '#b6bfcf' : COLORS[i % COLORS.length])));
   function cssCfg() { return Object.assign({}, state.config); }
   async function addCtRule(prefix) {
@@ -863,7 +868,7 @@
         if (t === 'types') makeTable($('#tbl'), 'ctypes', [
           { key: 'type', label: 'Code / type de contenant' }, { key: 'containers', label: 'Contenants distincts', num: true }, { key: 'palettes', label: 'Palettes', num: true }, { key: 'pct', label: '% du total', num: true, html: r => pct(r.pct) },
           { key: 'qty', label: 'Quantité (toutes unités)', num: true }, { key: 'u', label: 'Détail par unité', val: r => brk(r.units) }, { key: 'articles', label: 'Articles', num: true },
-          { key: 'fam', label: 'Répartition par famille (palettes)', val: r => brk(r.byFam) }, { key: 'zone', label: 'Répartition par zone (palettes)', val: r => brk(r.byZone) }], A.types, { sheet: 'Types de contenants', empty: 'Aucun type.' });
+          { key: 'fam', label: 'Répartition par famille (palettes)', val: r => brk(r.byFam, true) }, { key: 'zone', label: 'Répartition par zone (palettes)', val: r => brk(r.byZone, true) }], A.types, { sheet: 'Types de contenants', empty: 'Aucun type.' });
         else if (t === 'cross') drawCross(host, res);
         else makeTable($('#tbl'), 'ctlist', [
           { key: 'id', label: 'Contenant' }, { key: 'type', label: 'Type', val: r => res.containerMeta[r.id].ctype }, { key: 'fam', label: 'Famille', val: r => r.fams.size === 1 ? Array.from(r.fams)[0] : 'MIXTE' },
@@ -894,7 +899,7 @@
       tabs($('#blTabs'), 'bl', [['types', 'Classement des types'], ['top', 'Top 10 produits bloqués'], ['cmp', 'Comparaison avec une extraction antérieure'], ['dur', 'Durée de blocage'], ['cont', 'Contenants bloqués (' + fmt(B.contRows.length) + ')'], ['lines', 'Détail des lignes (' + fmt(B.lineRows.length) + ')'], ['art', 'Articles et lots (' + fmt(B.artRows.length) + ')']], (t, host) => {
         host.innerHTML = '<div id="tbl"></div>';
         if (t === 'types') makeTable($('#tbl'), 'bltypes', [{ key: 'rang', label: 'Rang', num: true }, { key: 'type', label: 'Type de blocage' }, { key: 'palettes', label: 'Palettes', num: true }, { key: 'pct', label: '% des palettes bloquées', num: true, html: r => pct(r.pct) }, { key: 'articles', label: 'Produits', num: true }, { key: 'lots', label: 'Lots', num: true },
-          { key: 'qty', label: 'Quantité (toutes unités)', num: true }, { key: 'fam', label: 'Par famille', val: r => brk(r.byFam) }, { key: 'zone', label: 'Par zone', val: r => brk(r.byZone) }], B.types.map((t, i) => Object.assign({ rang: i + 1 }, t)), { sheet: 'Types de blocage', empty: 'Aucune palette bloquée.' });
+          { key: 'qty', label: 'Quantité (toutes unités)', num: true }, { key: 'fam', label: 'Par famille', val: r => brk(r.byFam, true) }, { key: 'zone', label: 'Par zone', val: r => brk(r.byZone, true) }], B.types.map((t, i) => Object.assign({ rang: i + 1 }, t)), { sheet: 'Types de blocage', empty: 'Aucune palette bloquée.' });
         else if (t === 'top') makeTable($('#tbl'), 'bltop', [{ key: 'rang', label: 'Rang', num: true }, { key: 'produit', label: 'Produit' }, { key: 'description', label: 'Description' }, { key: 'famille', label: 'Famille' }, { key: 'palettes', label: 'Palettes bloquées', num: true }, { key: 'lots', label: 'Lots', num: true }, { key: 'qty', label: 'Quantité', num: true }, { key: 'blocages', label: 'Type(s) de blocage' }], E.topBlockedProducts(res, state.filter, 10).map((r, i) => Object.assign({ rang: i + 1 }, r)), { sheet: 'Top 10 produits bloqués', empty: 'Aucun produit bloqué pour ces filtres.', pageSize: 10 });
         else if (t === 'cmp') drawBlockCompare(host, res);
         else if (t === 'dur') drawBlockDuration(host, res, B);

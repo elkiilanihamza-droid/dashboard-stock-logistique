@@ -208,7 +208,7 @@
     if (!window.Chart) return;
     const canvas = document.getElementById(id);
     if (!canvas) return;
-    charts.push(new Chart(canvas, {
+    charts.push(new Chart(canvas, window.ChartAnalytics.enhanceConfig({
       type,
       data: { labels, datasets },
       options: Object.assign({
@@ -217,7 +217,7 @@
         plugins: { legend: { position: 'bottom' } },
         scales: type === 'doughnut' ? {} : { y: { beginAtZero: true } }
       }, options || {})
-    }));
+    })));
   }
 
   function card(title, value, unit, formula, source, status, detail) {

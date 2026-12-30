@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co; worker-src 'self' blob:; base-uri 'self'; form-action 'self'; frame-ancestors 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow"><title>Dashboard Analytics Stock</title>
+<link rel="stylesheet" href="css/style.css?v=20261230-1"></head><body>
+<div class="app">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand"><span class="logo">▦</span><div><strong>Dashboard Analytics Stock</strong><small>Pilotage logistique</small></div></div>
+    <nav id="nav" aria-label="Navigation principale"></nav>
+    <div class="side-foot" id="sideFoot">Aucune extraction chargée</div>
+  </aside>
+  <div class="main">
+    <header class="topbar"><button class="burger" id="burger" aria-label="Menu">☰</button><h1 id="pageTitle">Dashboard général</h1><div class="top-actions" id="topActions"></div></header>
+    <main id="view" class="view"></main>
+  </div>
+</div>
+<div id="toast" class="toast" hidden></div>
+<script src="vendor/xlsx.full.min.js"></script>
+<script src="vendor/chart.umd.js"></script>
+<script src="js/chart-enhancements.js?v=20261230-1"></script>
+<script src="vendor/jspdf.umd.min.js"></script>
+<script src="vendor/jspdf.plugin.autotable.min.js"></script>
+<script src="vendor/supabase.js"></script>
+<script src="js/config.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/supabase-backend.js?v=20261230-1"></script>
+<script src="js/logistique.js?v=20261230-1"></script>
+<script src="js/app.js?v=20261230-1"></script>
+</body></html>

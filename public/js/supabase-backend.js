@@ -170,6 +170,13 @@
         databaseConnected: true
       };
     },
+    createLogisticsStore(ownerId, options) {
+      if (!profile || !session) throw new Error('Connexion requise.');
+      const targetOwnerId = ownerId || session.user.id;
+      if (targetOwnerId !== session.user.id && profile.role !== 'admin') throw new Error('Accès réservé à l’administrateur.');
+      if (!window.LogisticsSupabaseStore) throw new Error('Le module logistique Supabase est indisponible.');
+      return window.LogisticsSupabaseStore.create(sb, targetOwnerId, options || {});
+    },
     async init(Store, Audit, E) {
       if (!cfg.SUPABASE_URL || !cfg.SUPABASE_ANON_KEY) fail('Configuration manquante : renseignez SUPABASE_URL et SUPABASE_ANON_KEY dans config.js.');
       if (!window.supabase || !window.supabase.createClient) fail('Bibliothèque Supabase introuvable (vendor/supabase.js). Rechargez la page ou vérifiez le dépôt publié.');

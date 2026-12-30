@@ -2104,5 +2104,7 @@
     clearFilterCaches();
   }
 
-  window.LogisticsExperimental = { init, render, reload, destroy: destroyCharts, engine: E };
+  const logisticsApi = { init, render, reload, destroy: destroyCharts, engine: E };
+  window.LogisticsExperimental = logisticsApi;
+  window.LogisticsUI = logisticsApi;
 })();

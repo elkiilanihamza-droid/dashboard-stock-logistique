@@ -138,6 +138,7 @@
     { id: 'anomalies', label: 'Anomalies et exclusions', ico: '⚠', needs: true },
     { id: 'alertes', label: 'Centre d\'alertes', ico: '◉', needs: true },
     { id: 'logistique', label: 'KPI Logistique', ico: '▥' },
+    { id: 'pilotage-logistique', label: 'Pilotage logistique avancé', ico: '⌑' },
     { id: 'historique', label: 'Historique', ico: '↺' },
     { id: 'administration', label: 'Administration', ico: '◆', admin: true },
     { id: 'journal', label: 'Journal d\'audit', ico: '✎', admin: true },
@@ -457,15 +458,33 @@
     const sel = $('#extSel'); if (sel) sel.onchange = () => { if (sel.value) openEntry(sel.value, true); };
     if (window.PILOTAGE_BACKEND && window.PILOTAGE_BACKEND.signOut) { const who = window.PILOTAGE_BACKEND.who ? window.PILOTAGE_BACKEND.who() : ''; $('#topActions').insertAdjacentHTML('beforeend', '<span class="small muted">' + esc(who) + '</span><button id="btnOut">Se déconnecter</button>'); $('#btnOut').onclick = async () => { try { await window.PILOTAGE_BACKEND.signOut(); } catch (e) { toast('Déconnexion impossible : ' + (e && e.message || e)); } }; }
   }
+  async function pPilotageLogistique(v) {
+    v.innerHTML = '<div class="empty">Chargement du pilotage logistique avancé…</div>';
+    try {
+      if (!window.PILOTAGE_BACKEND || !window.LogisticsExperimental || !window.LogisticsSupabaseStore) {
+        throw new Error('Le module logistique avancé n’est pas chargé.');
+      }
+      const store = window.PILOTAGE_BACKEND.createLogisticsStore();
+      await window.LogisticsExperimental.init(store, window.PILOTAGE_BACKEND.userId(), {
+        ownerId: window.PILOTAGE_BACKEND.userId(),
+        readOnly: false
+      });
+      if (state.page !== 'pilotage-logistique') return;
+      window.LogisticsExperimental.render('overview', v);
+    } catch (e) {
+      v.innerHTML = '<div class="note bad">Pilotage logistique indisponible : ' + esc(e && e.message || e) + '</div>';
+    }
+  }
   function go() {
     const id = (location.hash || '#import').slice(1); const p = PAGES.find(x => x.id === id) || PAGES[0];
     if (state.page === 'logistique' && p.id !== 'logistique' && window.LogiUI && window.LogiUI.destroy) window.LogiUI.destroy();
+    if (state.page === 'pilotage-logistique' && p.id !== 'pilotage-logistique' && window.LogisticsExperimental && window.LogisticsExperimental.destroy) window.LogisticsExperimental.destroy();
     state.page = p.id; $('#pageTitle').textContent = p.label; killCharts(); buildNav(); buildTopActions();
     if (state.cur && p.id !== 'alertes') computeAlerts().then(() => { if (state.page !== 'alertes') buildNav(); }, () => {});
     const v = $('#view');
     if (p.admin && !Store.canWrite) { v.innerHTML = '<div class="card empty"><h2>Accès réservé</h2><p>Cette fonctionnalité est réservée aux administrateurs.</p></div>'; return; }
     if (p.needs && !state.cur) { v.innerHTML = '<div class="card empty"><h2>Aucune extraction sélectionnée</h2><p>Ouvrez une extraction depuis votre historique pour lancer les analyses.</p><button class="primary" id="goImport">Importer un fichier Stock Excel</button> <button id="goHistory">Choisir dans l’historique</button></div>'; $('#goImport').onclick = () => { location.hash = 'import-stock'; }; $('#goHistory').onclick = () => { location.hash = 'historique'; }; return; }
-    ({ import: pImportHome, 'import-stock': pImport, logistique: v => window.LogiUI.render(v), dashboard: pDashboard, stock: pStock, contenants: pContenants, blocage: pBlocage, occupation: pOccupation, emplacements: pEmplacements, familles: pFamilles, palettes: pPalettes, peremption: pPeremption, simulateur: pSimulateur, anomalies: pAnomalies, historique: pHistorique, parametres: pParametres, alertes: pAlertes, administration: pAdministration, journal: pJournal, utilisateurs: pUtilisateurs })[p.id](v);
+    ({ import: pImportHome, 'import-stock': pImport, logistique: v => window.LogiUI.render(v), 'pilotage-logistique': pPilotageLogistique, dashboard: pDashboard, stock: pStock, contenants: pContenants, blocage: pBlocage, occupation: pOccupation, emplacements: pEmplacements, familles: pFamilles, palettes: pPalettes, peremption: pPeremption, simulateur: pSimulateur, anomalies: pAnomalies, historique: pHistorique, parametres: pParametres, alertes: pAlertes, administration: pAdministration, journal: pJournal, utilisateurs: pUtilisateurs })[p.id](v);
     window.scrollTo(0, 0);
   }
   function tabs(v, id, list, render) {

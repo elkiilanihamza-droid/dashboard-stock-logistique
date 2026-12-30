@@ -56,6 +56,24 @@ Date: 2026-12-30
 - PASS: aucun secret/service_role key n'est present dans `public/`.
 - PASS: aucun appel `http://` n'est utilise par les fichiers applicatifs locaux; les seules references HTTP apparentes proviennent de commentaires/licences des bibliotheques vendored.
 - NEEDS CONFIGURATION: l'environnement local ne fournit pas Node.js, Deno, Chrome ou Edge dans PATH. Les tests navigateur/API necessitent ces outils sur la machine de deploiement.
+- PASS: Node.js 26.15.1 installe et syntaxe JavaScript verifiee sur tous les fichiers application/test.
+- PASS: Deno 2.9.10 installe et les deux Edge Functions passent `deno check`.
+- PASS: references locales, scripts vendors et modules logistiques resolvent tous via HTTP 200.
+- PASS: Chrome headless affiche l'écran de connexion protege sur le site local.
+- PASS: Edge headless affiche l'écran de connexion protege sur le site local.
+- PASS: 8 tests KPI, 29 tests moteur logistique, 7 tests dates françaises et 14 tests graphiques.
+- PASS: 5 tests stockage Supabase; 3 tests accès utilisateur/Admin logistique.
+
+## Vérification Supabase exécutée
+
+- Projet `thxxixwjfwvnvdrmbnex` actif et sain.
+- Base PostgreSQL 17.12 accessible.
+- 2 profils et exactement 1 Admin confirmés.
+- 3 extractions avec owner_id confirmé, aucune extraction sans propriétaire.
+- RLS confirmé actif sur les tables sensibles.
+- Migration additive `harden_owner_audit_policies` appliquée avec succès.
+- Policies owner update/delete ajoutées à `stock_details`.
+- Journal d'audit reste inscriptible par les membres authentifiés mais non modifiable/supprimable par eux.
 
 ## Configuration externe obligatoire
 

@@ -96,6 +96,13 @@ Date: 2026-12-30
 
 ## Etat final
 
-- Developpement local: effectue.
-- Migrations: preparees, non executees sans confirmation et sauvegarde Supabase.
-- Deploiement: non confirme sans credentials/repository remote et verification du site publie.
+- Developpement local: PASS.
+- Syntaxe JavaScript/Deno: PASS.
+- Tests moteurs, graphiques, stockage et accès: PASS.
+- Migration additive Supabase: PASS; aucune donnée existante supprimée.
+- Backup PostgreSQL externe: NEEDS CONFIGURATION; aucun pg_dump/restauration n'a été exécuté.
+- Edge Function CORS/secret: PARTIELLEMENT CONFIGURÉ; la fonction doit être déployée depuis le repository avec les secrets Supabase.
+- Déploiement GitHub: NEEDS CONFIGURATION / workflow en attente.
+- Push Git: PASS, commit principal `bd976bd`.
+- Workflow GitHub Pages: actuellement `queued` pour le run 52840801413; aucun état `completed/success` observé.
+- Site publié: FAIL pour la nouvelle version: Edge charge encore l'ancien écran de connexion username, sans confirmation des nouveaux scripts/cache-busting.

@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Chart analytics tests</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<h1>Chart analytics tests</h1>
+<pre id="result">En cours…</pre>
+<div id="charts"></div>
+<script src="../vendor/chart.umd.js"></script>
+<script src="../vendor/xlsx.full.min.js"></script>
+<script src="../js/chart-enhancements.js"></script>
+<script src="../js/engine.js"></script>
+<script>
+  (function () {
+    'use strict';
+    const result = document.getElementById('result');
+    const charts = document.getElementById('charts');
+    let count = 0;
+    function check(condition, message) {
+      if (!condition) throw new Error(message);
+      count++;
+    }
+    function equal(actual, expected, message) {
+      check(JSON.stringify(actual) === JSON.stringify(expected), message + ': ' + JSON.stringify(actual));
+    }
+    function create(config) {
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.innerHTML = '<div class="chart-wrap"><canvas></canvas></div>';
+      charts.appendChild(card);
+      return { card, chart: new Chart(card.querySelector('canvas'), ChartAnalytics.enhanceConfig(config)) };
+    }
+    function rows(card) {
+      return Array.from(card.querySelectorAll('.chart-detail-row'), row => row.textContent);
+    }
+    try {
+      equal(ChartAnalytics.percentages([1, 1, 1]), [33.4, 33.3, 33.3], 'Arrondi à 100 %');
+      equal(ChartAnalytics.percentages([0, 0, null]), [null, null, null], 'Total nul');
+      equal(ChartAnalytics.percentages([null, 2, 1]), [null, 66.7, 33.3], 'Valeur manquante');
+
+      const pie = create({
+        type: 'doughnut',
+        data: { labels: ['A', 'B', 'C'], datasets: [{ data: [1, 1, 1], backgroundColor: ['red', 'green', 'blue'] }] },
+        options: { animation: false }
+      });
+      check(rows(pie.card)[0].includes('33,4 %'), 'Légende circulaire initiale');
+      pie.card.querySelector('button').click();
+      check(rows(pie.card)[0].includes('masqué') && rows(pie.card)[1].includes('50,0 %'), 'Recalcul après masquage');
+      pie.chart.data.datasets[0].data = [2, 2, 4];
+      pie.chart.update();
+      check(rows(pie.card)[2].includes('66,7 %'), 'Recalcul après modification des données');
+
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
+        ['Date', 'Quantité réc', 'Quantité Pal refaite', 'SHIFT', 'SHIFT', 'QUAI'],
+        ['2026-01-01', 10, 2, 'A', '1', 'Q1'],
+        ['2026-01-02', 30, 6, 'A', '2', 'Q2']
+      ]), 'REC');
+      const bytes = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' });
+      const imported = XLSX.utils.sheet_to_json(XLSX.read(bytes, { type: 'array' }).Sheets.REC)
+        .map(row => ({ date: row.Date, qty: row['Quantité réc'], redo: row['Quantité Pal refaite'] }));
+      const mixed = create({
+        type: 'bar',
+        data: { labels: imported.map(row => row.date), datasets: [
+          { label: 'Palettes', data: imported.map(row => row.qty) },
+          { type: 'line', label: 'Taux (%)', data: imported.map(row => row.redo / row.qty * 100) }
+        ] },
+        options: { animation: false }
+      });
+      const detail = rows(mixed.card);
+      check(detail[0].includes('10 · 25,0 %') && detail[1].includes('30 · 75,0 %'), 'Valeurs importées');
+      check(detail[2].includes('20 · 50,0 %') && detail[3].includes('20 · 50,0 %'), 'Séries mixtes indépendantes');
+      const tooltip = mixed.chart.options.plugins.tooltip.callbacks.label({
+        chart: mixed.chart, datasetIndex: 0, dataIndex: 1, dataset: mixed.chart.data.datasets[0]
+      });
+      check(tooltip.includes('Palettes') && tooltip.includes('30') && tooltip.includes('75,0 %'), 'Infobulle');
+      mixed.chart.destroy();
+      check(!mixed.card.querySelector('.chart-details'), 'Nettoyage à la destruction');
+      pie.chart.destroy();
+
+      const stockBook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(stockBook, XLSX.utils.aoa_to_sheet([
+        ['Emplacement', 'Produit', 'Quantité', 'Contenant', 'Type de produit', 'Type de blocage'],
+        ['A-01', 'P1', 10, 'C1', 'food', 'Qualité'],
+        ['A-02', 'P2', 20, 'C2', 'food', 'Qualité'],
+        ['B-01', 'P3', 30, 'C3', 'mp', 'Contrôle']
+      ]), 'Stock');
+      const stockBytes = XLSX.write(stockBook, { type: 'array', bookType: 'xlsx' });
+      const stockSheet = XLSX.read(stockBytes, { type: 'array' }).Sheets.Stock;
+      const stockRows = XLSX.utils.sheet_to_json(stockSheet, { header: 1 });
+      const mapping = StockEngine.detectColumns(stockRows.shift());
+      const stock = StockEngine.analyze(StockEngine.buildRecords(stockRows, mapping, 2), mapping, {});
+      const families = stock.families.filter(family => family.palettes > 0);
+      equal(families.map(family => family.palettes), [2, 1], 'Calcul du stock importé');
+      const stockChart = create({
+        type: 'bar',
+        data: { labels: families.map(family => family.famille), datasets: [{ data: families.map(family => family.palettes) }] },
+        options: { animation: false }
+      });
+      check(rows(stockChart.card)[0].includes('2 · 66,7 %') && rows(stockChart.card)[1].includes('1 · 33,3 %'), 'Répartition du stock');
+      const filter = StockEngine.emptyFilter();
+      filter.fam = 'FOOD';
+      const filtered = StockEngine.analyzeBlocking(stock, filter);
+      equal(filtered.types.map(type => type.palettes), [2], 'Filtre du moteur de stock');
+      stockChart.chart.data.labels = filtered.types.map(type => type.type);
+      stockChart.chart.data.datasets[0].data = filtered.types.map(type => type.palettes);
+      stockChart.chart.update();
+      check(rows(stockChart.card)[0].includes('2 · 100,0 %'), 'Actualisation après filtre de stock');
+      stockChart.chart.destroy();
+      result.textContent = count + ' tests réussis';
+      result.dataset.status = 'passed';
+    } catch (error) {
+      result.textContent = error.stack || error.message;
+      result.dataset.status = 'failed';
+      throw error;
+    }
+  })();
+</script>
+</body>
+</html>

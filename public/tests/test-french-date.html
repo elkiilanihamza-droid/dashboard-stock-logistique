@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tests dates françaises</title><link rel="stylesheet" href="../css/style.css"></head><body>
+<main class="view"><h1>Tests des dates françaises</h1><p id="results"></p><form id="dateForm"><label>Test de saisie <span id="dateTestWrap"></span></label><small id="manualValue"></small></form></main>
+<script src="../js/date-field.js"></script><script src="french-date.test.js"></script>
+<script>
+document.getElementById('dateTestWrap').innerHTML = window.FrenchDateField.render('dateTest', '2026-12-27', false);
+window.FrenchDateField.bind(document, 'dateTest', iso => {
+  document.getElementById('manualValue').textContent = iso ? 'ISO : ' + iso : 'Date absente';
+}, false);
+</script>
+</body></html>

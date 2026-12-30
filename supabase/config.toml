@@ -1,0 +1,7 @@
+project_id = "thxxixwjfwvnvdrmbnex"
+
+[functions.username-login]
+verify_jwt = false
+
+[functions.admin-invite-user]
+verify_jwt = true

@@ -2060,7 +2060,7 @@
     if (workspace.owners) {
       host.innerHTML = `<label class="f">Propriétaire de l’espace logistique
         <select id="logisticsOwner">${workspace.owners.map(owner =>
-          `<option value="${esc(owner.id)}"${owner.id === workspace.ownerId ? ' selected' : ''}>${esc(owner.full_name || owner.email || owner.id)}${owner.email && owner.full_name ? ` · ${esc(owner.email)}` : ''}${owner.id === workspace.userId ? ' (vous)' : ''} · ${esc(owner.id)}</option>`).join('')}</select></label>`;
+          `<option value="${esc(owner.id)}"${owner.id === workspace.ownerId ? ' selected' : ''}>${esc(owner.email || 'Adresse e-mail indisponible')}</option>`).join('')}</select></label>`;
       host.querySelector('#logisticsOwner').onchange = event => {
         try {
           sessionStorage.setItem(`logistics-owner:${workspace.userId}`, event.target.value);
@@ -2077,7 +2077,7 @@
       bindInteractiveTables(host);
       return;
     }
-    host.insertAdjacentHTML('beforeend', `<div class="note info">Espace logistique Supabase associé à votre compte.</div>${filterMarkup()}`);
+    host.insertAdjacentHTML('beforeend', filterMarkup());
     attachCommonFilters(host);
     if (page === 'overview') overview(host);
     else if (page === 'operations') operationDashboard(host);

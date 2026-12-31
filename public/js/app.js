@@ -121,6 +121,10 @@
 
   /* -------------------------------- état ------------------------------- */
   const state = { config: E.defaultConfig(), filter: E.emptyFilter(), cur: null, history: [], imp: null, sim: { per: 24, n: 1 }, tab: {}, compare: { a: null, b: null }, charts: [], tables: {}, expFilter: 'Tous', page: 'import' };
+  const routeStateKey = 'pilotageRoute';
+  const routeScrollPositions = new Map();
+  let routeIndex = null, routeSequence = -1, routeHash = '', routeScrollTimer = null;
+  let logisticsLoadPromise = null, navigationSequence = 0;
 
   const PAGES = [
     { id: 'import', label: 'Importation des fichiers', ico: '⇪' },
@@ -138,13 +142,40 @@
     { id: 'anomalies', label: 'Anomalies et exclusions', ico: '⚠', needs: true },
     { id: 'alertes', label: 'Centre d\'alertes', ico: '◉', needs: true },
     { id: 'logistique', label: 'KPI Logistique', ico: '▥' },
+    { id: 'kpi-pilotage', label: 'Pilotage des KPI', ico: '▥' },
     { id: 'pilotage-logistique', label: 'Pilotage logistique avancé', ico: '⌑' },
+    { id: 'logi-overview', label: 'Vue globale clients', ico: '◫' },
+    { id: 'logi-operations', label: 'Réceptions et expéditions', ico: '⇄' },
+    { id: 'logi-stock', label: 'Stock et ruptures', ico: '▤' },
+    { id: 'logi-movements', label: 'Mouvements et rotation', ico: '↕' },
+    { id: 'logi-clients', label: 'Clients et référentiel', ico: '♙' },
+    { id: 'logi-history', label: 'Historique des imports', ico: '↺' },
     { id: 'historique', label: 'Historique', ico: '↺' },
     { id: 'administration', label: 'Administration', ico: '◆', admin: true },
     { id: 'journal', label: 'Journal d\'audit', ico: '✎', admin: true },
     { id: 'utilisateurs', label: 'Gestion des utilisateurs', ico: '♙', admin: true },
     { id: 'parametres', label: 'Paramètres', ico: '⚙' }
   ];
+
+  function currentRouteEntry() {
+    const current = history.state;
+    return current && typeof current === 'object' ? current[routeStateKey] : null;
+  }
+  function saveRouteEntry(page, index, scrollY) {
+    const current = history.state && typeof history.state === 'object' ? history.state : {};
+    history.replaceState(Object.assign({}, current, {
+      [routeStateKey]: { page, index, scrollY: Math.max(0, Number(scrollY) || 0) }
+    }), '', location.href);
+  }
+  function saveRouteScroll() {
+    if (routeIndex === null) return;
+    const scrollY = window.scrollY;
+    routeScrollPositions.set(routeIndex, scrollY);
+    const entry = currentRouteEntry();
+    if (entry && entry.index === routeIndex && entry.page === state.page) {
+      saveRouteEntry(entry.page, entry.index, scrollY);
+    }
+  }
 
   function askConfirm(message, okLabel, cancelLabel) {
     return new Promise(res => {
@@ -452,40 +483,114 @@
   }
   function buildTopActions() {
     const H = state.history.slice().sort((a, b) => b.summary.date.localeCompare(a.summary.date) || b.created - a.created);
-    const mode = Store.mode === 'shared' ? (Store.isAdmin ? 'Supabase · Admin' : 'Supabase · User') : 'Mode local (ce navigateur)';
-    $('#topActions').innerHTML = '<span class="pill ' + (Store.mode === 'shared' ? 'ok' : 'avertissement') + '" title="' + (Store.mode === 'shared' ? 'Données Supabase protégées par compte ; l’administrateur dispose d’un accès global.' : 'La base partagée n\'est pas disponible : les données restent dans ce navigateur.') + '">' + mode + '</span>' +
+    $('#topActions').innerHTML = (Store.mode === 'shared' ? '' : '<span class="pill avertissement" title="La base partagée n\'est pas disponible : les données restent dans ce navigateur.">Mode local (ce navigateur)</span>') +
+      (Store.mode === 'shared' ? '<button id="btnRefresh" type="button" title="Recharger les données depuis Supabase">Actualiser</button>' : '') +
       (H.length ? '<label class="small muted">Extraction <select id="extSel"><option value=""' + (!state.cur ? ' selected' : '') + '>Choisir dans l’historique…</option>' + H.map(h => '<option value="' + esc(h.id) + '"' + (state.cur && state.cur.id === h.id ? ' selected' : '') + '>' + fdate(h.summary.date) + ' – ' + esc(h.summary.fileName) + '</option>').join('') + '</select></label>' : '');
+    const refresh = $('#btnRefresh');
+    if (refresh) refresh.onclick = async () => {
+      refresh.disabled = true;
+      refresh.setAttribute('aria-busy', 'true');
+      refresh.textContent = 'Actualisation…';
+      try {
+        state.history = await Store.list();
+        state.cur = null;
+        await ensureCur();
+        if (logisticsLoadPromise) {
+          const logistics = await logisticsLoadPromise;
+          await logistics.reload();
+        }
+        if (window.KpiPilotageUI) window.KpiPilotageUI.invalidate();
+        toast('Données actualisées depuis Supabase');
+        go();
+      } catch (error) {
+        refresh.disabled = false;
+        refresh.removeAttribute('aria-busy');
+        refresh.textContent = 'Actualiser';
+        toast('Actualisation impossible : ' + (error && error.message || error));
+      }
+    };
     const sel = $('#extSel'); if (sel) sel.onchange = () => { if (sel.value) openEntry(sel.value, true); };
     if (window.PILOTAGE_BACKEND && window.PILOTAGE_BACKEND.signOut) { const who = window.PILOTAGE_BACKEND.who ? window.PILOTAGE_BACKEND.who() : ''; $('#topActions').insertAdjacentHTML('beforeend', '<span class="small muted">' + esc(who) + '</span><button id="btnOut">Se déconnecter</button>'); $('#btnOut').onclick = async () => { try { await window.PILOTAGE_BACKEND.signOut(); } catch (e) { toast('Déconnexion impossible : ' + (e && e.message || e)); } }; }
   }
-  async function pPilotageLogistique(v) {
-    v.innerHTML = '<div class="empty">Chargement du pilotage logistique avancé…</div>';
-    try {
-      if (!window.PILOTAGE_BACKEND || !window.LogisticsExperimental || !window.LogisticsSupabaseStore) {
-        throw new Error('Le module logistique avancé n’est pas chargé.');
-      }
-      const store = window.PILOTAGE_BACKEND.createLogisticsStore();
-      await window.LogisticsExperimental.init(store, window.PILOTAGE_BACKEND.userId(), {
-        ownerId: window.PILOTAGE_BACKEND.userId(),
-        readOnly: false
-      });
-      if (state.page !== 'pilotage-logistique') return;
-      window.LogisticsExperimental.render('overview', v);
-    } catch (e) {
-      v.innerHTML = '<div class="note bad">Pilotage logistique indisponible : ' + esc(e && e.message || e) + '</div>';
+  function loadLogistics() {
+    if (!logisticsLoadPromise) {
+      logisticsLoadPromise = (async () => {
+        const backend = window.PILOTAGE_BACKEND;
+        if (!backend || !window.LogisticsExperimental || !window.LogisticsSupabaseStore) {
+          throw new Error('Le module logistique avancé n’est pas chargé.');
+        }
+        const userId = backend.userId();
+        const owners = Store.isAdmin ? await backend.listLogisticsOwners() : null;
+        let ownerId = userId;
+        if (owners) {
+          try {
+            const selected = sessionStorage.getItem('logistics-owner:' + userId);
+            if (owners.some(owner => owner.id === selected)) ownerId = selected;
+          } catch (error) { console.warn('Lecture du propriétaire logistique impossible :', error); }
+        }
+        await window.LogisticsExperimental.init(
+          backend.createLogisticsStore(ownerId, { readOnly: ownerId !== userId }),
+          ownerId, { owners, userId }
+        );
+        return window.LogisticsExperimental;
+      })().catch(error => { logisticsLoadPromise = null; throw error; });
     }
+    return logisticsLoadPromise;
   }
   function go() {
-    const id = (location.hash || '#import').slice(1); const p = PAGES.find(x => x.id === id) || PAGES[0];
+    const navigation = ++navigationSequence;
+    const hash = location.hash || '#import';
+    const id = hash.slice(1); const p = PAGES.find(x => x.id === id) || PAGES[0];
+    const entry = currentRouteEntry();
+    const sameEntry = !!(entry && entry.page === p.id && entry.index === routeIndex && hash === routeHash);
+    if (routeIndex !== null) routeScrollPositions.set(routeIndex, window.scrollY);
+    if (entry && entry.page === p.id && Number.isInteger(entry.index)) routeIndex = entry.index;
+    else {
+      routeIndex = routeIndex === null ? 0 : routeSequence + 1;
+      saveRouteEntry(p.id, routeIndex, 0);
+    }
+    routeSequence = Math.max(routeSequence, routeIndex);
+    const savedScroll = routeScrollPositions.has(routeIndex) ? routeScrollPositions.get(routeIndex)
+      : entry && entry.page === p.id ? entry.scrollY : 0;
+    const targetScroll = sameEntry ? window.scrollY : Math.max(0, Number(savedScroll) || 0);
+    routeHash = hash;
     if (state.page === 'logistique' && p.id !== 'logistique' && window.LogiUI && window.LogiUI.destroy) window.LogiUI.destroy();
-    if (state.page === 'pilotage-logistique' && p.id !== 'pilotage-logistique' && window.LogisticsExperimental && window.LogisticsExperimental.destroy) window.LogisticsExperimental.destroy();
+    if (state.page === 'kpi-pilotage' && p.id !== 'kpi-pilotage' && window.KpiPilotageUI) window.KpiPilotageUI.destroy();
+    const isLogisticsPage = page => page === 'pilotage-logistique' || page.indexOf('logi-') === 0;
+    if (isLogisticsPage(state.page) && !isLogisticsPage(p.id) && window.LogisticsExperimental) window.LogisticsExperimental.destroy();
     state.page = p.id; $('#pageTitle').textContent = p.label; killCharts(); buildNav(); buildTopActions();
+    const pageBack = $('#pageBack');
+    pageBack.hidden = !(p.needs || p.id === 'logistique' || p.id === 'kpi-pilotage' || isLogisticsPage(p.id));
+    const current = currentRouteEntry();
+    const hasAppPrevious = !!(current && current.index > 0);
+    pageBack.title = hasAppPrevious ? 'Retour à la page précédente' : 'Retour à la liste des opérations';
+    pageBack.setAttribute('aria-label', pageBack.title);
+    pageBack.onclick = () => {
+      const route = currentRouteEntry();
+      if (route && route.page === state.page && route.index > 0) history.back();
+      else if (state.page !== 'logi-operations') location.hash = 'logi-operations';
+    };
     if (state.cur && p.id !== 'alertes') computeAlerts().then(() => { if (state.page !== 'alertes') buildNav(); }, () => {});
     const v = $('#view');
     if (p.admin && !Store.canWrite) { v.innerHTML = '<div class="card empty"><h2>Accès réservé</h2><p>Cette fonctionnalité est réservée aux administrateurs.</p></div>'; return; }
     if (p.needs && !state.cur) { v.innerHTML = '<div class="card empty"><h2>Aucune extraction sélectionnée</h2><p>Ouvrez une extraction depuis votre historique pour lancer les analyses.</p><button class="primary" id="goImport">Importer un fichier Stock Excel</button> <button id="goHistory">Choisir dans l’historique</button></div>'; $('#goImport').onclick = () => { location.hash = 'import-stock'; }; $('#goHistory').onclick = () => { location.hash = 'historique'; }; return; }
-    ({ import: pImportHome, 'import-stock': pImport, logistique: v => window.LogiUI.render(v), 'pilotage-logistique': pPilotageLogistique, dashboard: pDashboard, stock: pStock, contenants: pContenants, blocage: pBlocage, occupation: pOccupation, emplacements: pEmplacements, familles: pFamilles, palettes: pPalettes, peremption: pPeremption, simulateur: pSimulateur, anomalies: pAnomalies, historique: pHistorique, parametres: pParametres, alertes: pAlertes, administration: pAdministration, journal: pJournal, utilisateurs: pUtilisateurs })[p.id](v);
-    window.scrollTo(0, 0);
+    if (isLogisticsPage(p.id)) {
+      const page = p.id === 'pilotage-logistique' ? 'overview' : p.id.slice('logi-'.length);
+      v.innerHTML = '<div class="loading-status" role="status">Chargement des données logistiques…</div>';
+      loadLogistics().then(module => {
+        if (navigation !== navigationSequence) return;
+        module.render(page, v);
+        window.scrollTo(0, targetScroll);
+      }).catch(error => {
+        if (navigation !== navigationSequence) return;
+        v.innerHTML = '<div class="card"><h2>Chargement logistique impossible</h2><p>' + esc(error.message || error) + '</p><button id="retryLogistics">Réessayer</button></div>';
+        $('#retryLogistics').onclick = go;
+      });
+      window.scrollTo(0, targetScroll);
+      return;
+    }
+    ({ import: pImportHome, 'import-stock': pImport, logistique: v => window.LogiUI.render(v), 'kpi-pilotage': v => window.KpiPilotageUI.render(null, v), dashboard: pDashboard, stock: pStock, contenants: pContenants, blocage: pBlocage, occupation: pOccupation, emplacements: pEmplacements, familles: pFamilles, palettes: pPalettes, peremption: pPeremption, simulateur: pSimulateur, anomalies: pAnomalies, historique: pHistorique, parametres: pParametres, alertes: pAlertes, administration: pAdministration, journal: pJournal, utilisateurs: pUtilisateurs })[p.id](v);
+    window.scrollTo(0, targetScroll);
   }
   function tabs(v, id, list, render) {
     const cur = state.tab[id] || list[0][0];
@@ -566,10 +671,12 @@
       '<div class="card"><h3>Stock Excel</h3><p>Importer un fichier de stock et lancer ses analyses.</p><button class="primary" id="homeStock">Importer Stock Excel</button></div>' +
       '<div class="card"><h3>REC · Réceptions</h3><p>Importer et consulter les indicateurs des réceptions.</p><button class="primary" id="homeRec">Importer un fichier REC</button></div>' +
       '<div class="card"><h3>EXP · Expéditions</h3><p>Importer et consulter les indicateurs des expéditions.</p><button class="primary" id="homeExp">Importer un fichier EXP</button></div>' +
+      '<div class="card"><h3>Passation REC / EXP</h3><p>Importer ensemble les réceptions et les expéditions.</p><button class="primary" id="homePassation">Importer la passation</button></div>' +
       '<div class="card"><h3>Historique</h3><p>Consulter vos extractions conservées' + (Store.isAdmin ? ' et celles de tous les utilisateurs' : '') + ', puis choisir laquelle ouvrir.</p><button id="homeHistory">Accéder à l’historique</button></div></div></div>';
     $('#homeStock').onclick = () => { location.hash = 'import-stock'; };
     $('#homeRec').onclick = () => window.LogiUI.open('REC');
     $('#homeExp').onclick = () => window.LogiUI.open('EXP');
+    $('#homePassation').onclick = () => { location.hash = 'logi-operations'; };
     $('#homeHistory').onclick = () => { location.hash = 'historique'; };
   }
 
@@ -627,12 +734,12 @@
       '<div class="card"><h2>4. Rapport de validation</h2>' + (im.val.issues.length ? '<ul class="issues">' + im.val.issues.map(i => '<li><span class="pill ' + i.severity + '">' + i.severity + '</span> ' + esc(i.message) + '</li>').join('') + '</ul>' : '<p class="check-ok">✔ Aucune anomalie détectée dans les colonnes et formats.</p>') +
       '<div class="stat-row">' + Object.keys(im.val.stats.statuts).map(k => '<div class="st"><b>' + fmt(im.val.stats.statuts[k]) + '</b>statut : ' + esc(k) + '</div>').join('') + '</div>' +
       '<p class="muted small">Aucune donnée manquante n\'est remplacée par une valeur inventée.</p></div>' +
-      '<div class="card"><h2>5. Lancer l\'analyse</h2><div class="row"><label>Date de l\'extraction <input type="date" id="extDate" value="' + im.date + '"></label><button class="primary" id="btnRun"' + (im.val.blocking || !Store.canImport ? ' disabled' : '') + '>Calculer et enregistrer dans l\'historique</button>' + (im.val.blocking ? '<span class="check-ko">Associez les colonnes obligatoires (*) pour continuer.</span>' : '') + (!Store.canImport ? '<span class="check-ko">Votre compte ne peut pas importer de fichiers.</span>' : '') + '</div><p class="muted small">Chaque extraction est conservée dans l\'historique ; une ancienne extraction n\'est jamais écrasée sans votre confirmation.</p></div>';
+      '<div class="card"><h2>5. Lancer l\'analyse</h2><div class="row"><label>Date de l\'extraction ' + window.FrenchDateField.render('extDate', im.date, false) + '</label><button class="primary" id="btnRun"' + (im.val.blocking || !Store.canImport ? ' disabled' : '') + '>Calculer et enregistrer dans l\'historique</button>' + (im.val.blocking ? '<span class="check-ko">Associez les colonnes obligatoires (*) pour continuer.</span>' : '') + (!Store.canImport ? '<span class="check-ko">Votre compte ne peut pas importer de fichiers.</span>' : '') + '</div><p class="muted small">Chaque extraction est conservée dans l\'historique ; une ancienne extraction n\'est jamais écrasée sans votre confirmation.</p></div>';
     $('#selSheet').onchange = e => { const s = state.imp.sheets.find(x => x.name === e.target.value); im.sheet = s.name; im.headerRow = s.h; recomputeImport(true); renderImport(); };
     $('#hdrRow').onchange = e => { im.headerRow = Math.max(0, (+e.target.value || 1) - 1); recomputeImport(true); renderImport(); };
     $('#btnRedetect').onclick = () => { recomputeImport(true); renderImport(); };
     $$('select[data-f]', host).forEach(s => { s.onchange = () => { im.mapping[s.dataset.f] = s.value === '' ? null : +s.value; recomputeImport(false); renderImport(); }; });
-    $('#extDate').onchange = e => { im.date = e.target.value || E.todayISO(); };
+    window.FrenchDateField.bind(host, 'extDate', iso => { im.date = iso || E.todayISO(); }, false);
     $('#btnRun').onclick = runAnalysis;
   }
   async function runAnalysis() {
@@ -989,7 +1096,7 @@
         '<div class="grid cols2">' +
         '<div class="card"><h2>Comptes</h2>' +
         '<div class="tbl-wrap"><table class="t"><thead><tr><th>Compte</th><th>Rôle</th><th>Création</th></tr></thead><tbody>' +
-        data.users.map(u => '<tr><td>' + esc(u.full_name || u.email || u.id) + '</td><td>' + esc(u.role === 'admin' ? 'Admin' : 'User') + '</td><td>' + esc(u.created_at ? new Date(u.created_at).toLocaleString('fr-FR') : '—') + '</td></tr>').join('') +
+        data.users.map(u => '<tr><td>' + esc(u.full_name || u.email || 'Utilisateur') + '</td><td>' + esc(u.role === 'admin' ? 'Admin' : 'User') + '</td><td>' + esc(u.created_at ? new Date(u.created_at).toLocaleString('fr-FR') : '—') + '</td></tr>').join('') +
         '</tbody></table></div></div>' +
         '<div class="card"><h2>Dernières opérations</h2>' +
         '<div class="tbl-wrap"><table class="t"><thead><tr><th>Date</th><th>Utilisateur</th><th>Opération</th><th>Résultat</th></tr></thead><tbody>' +
@@ -1151,7 +1258,7 @@
       '<label class="f"><span>Méthode</span><select id="cMode"><option value="forfait"' + (c.forfaitMode === 'forfait' ? ' selected' : '') + '>Stock réel + forfait (officiel)</option><option value="zone"' + (c.forfaitMode === 'zone' ? ' selected' : '') + '>Zone des 300 emplacements détaillée dans les données (sans forfait)</option></select><small>Le mode « zone » supprime le forfait pour éviter un double comptage et affiche la comparaison ancienne / nouvelle méthode.</small></label>' +
       '<label class="f"><span>Emplacements de la zone (mode zone, un par ligne, « * » final = préfixe)</span><textarea id="cZone" rows="3">' + esc((c.zoneLocations || []).join('\n')) + '</textarea></label>' +
       '<div class="row"><label class="f"><span>Seuil attention (%)</span><input type="number" id="cT1" value="' + c.thresholds.attention + '" style="width:90px"></label><label class="f"><span>Seuil critique (%)</span><input type="number" id="cT2" value="' + c.thresholds.critique + '" style="width:90px"></label></div>' +
-      '<label class="f"><span>Date de référence de la péremption</span><input type="date" id="cRef" value="' + (c.refDate || '') + '"><small>Vide = date du jour.</small></label></div>' +
+      '<label class="f"><span>Date de référence de la péremption</span>' + window.FrenchDateField.render('cRef', c.refDate || '', true) + '<small>Vide = date du jour.</small></label></div>' +
       '<div class="card"><h2>Règles d\'exclusion</h2>' +
       '<label class="f"><span>Statuts pris en compte (un par ligne)</span><textarea id="cSt" rows="2">' + esc(c.statusesIncluded.join('\n')) + '</textarea></label>' +
       '<label class="f"><span>Emplacements non conformes (un par ligne)</span><textarea id="cExc" rows="6">' + esc(c.excludedLocations.join('\n')) + '</textarea><small>Insensible à la casse, aux espaces, tirets et underscores. Ajoutez « * » en fin de ligne pour exclure tout un préfixe (ex. TRF*).</small></label>' +
@@ -1168,6 +1275,7 @@
       '<div class="card"><h2>Stockage et accès</h2><p>' + (Store.mode === 'shared' ? 'Données conservées dans la <b>base Supabase</b> : les extractions sont privées par compte, sauf pour l’administrateur.' : 'Base partagée indisponible dans cette vue : données conservées dans <b>ce navigateur</b> uniquement.') + '</p><p class="muted small">Votre rôle : <b>' + (Store.isAdmin ? 'Admin (accès global et gestion)' : 'User (imports et analyses personnels)') + '</b>. La gestion des comptes et des rôles est réservée à l’administrateur.</p></div>' +
       '<div class="row"><button class="primary" id="saveCfg">Enregistrer et recalculer</button><button id="resetCfg" class="danger">Rétablir les valeurs du cahier des charges</button></div>';
     $('#saveCfg').onclick = saveSettings;
+    window.FrenchDateField.bind(v, 'cRef', null, true);
     if (!Store.canWrite) { $$('input,select,textarea', v).forEach(x => { x.disabled = true; }); $('#saveCfg').disabled = true; $('#resetCfg').disabled = true; v.insertAdjacentHTML('afterbegin', '<div class="note">Accès en consultation : les paramètres sont affichés en lecture seule.</div>'); }
     $('#resetCfg').onclick = async () => { if (await askConfirm('Rétablir tous les paramètres par défaut ?', 'Rétablir', 'Annuler')) { state.config = E.defaultConfig(); if (await saveConfigNow()) applyConfig(); } };
   }
@@ -1178,7 +1286,7 @@
     Object.keys(emp).forEach(k => { delete pal[k]; });
     state.config = E.mergeConfig({
       capacity: num('#cCap', 10000), forfait: num('#cFor', 300), forfaitMode: $('#cMode').value, zoneLocations: listParse($('#cZone').value),
-      thresholds: { attention: num('#cT1', 90), critique: num('#cT2', 95) }, refDate: $('#cRef').value || null,
+      thresholds: { attention: num('#cT1', 90), critique: num('#cT2', 95) }, refDate: window.FrenchDateField.getISO(document, 'cRef') || null,
       statusesIncluded: listParse($('#cSt').value), excludedLocations: listParse($('#cExc').value), ctnUnit: ($('#cCtn').value || 'CTN').trim(), ctnMin: num('#cMin', 0), ctnMax: num('#cMax', 5),
       containerTypeRules: listParse($('#cCt').value).map(l => { const m = l.match(/^(.+?)\s*=\s*(.+)$/); if (!m) return null; let k = m[1].trim(), mode = 'exact'; if (k.length > 2 && k.startsWith('*') && k.endsWith('*')) { mode = 'contains'; k = k.slice(1, -1); } else if (k.endsWith('*')) { mode = 'prefix'; k = k.slice(0, -1); } return { match: k, mode, type: m[2].trim() }; }).filter(Boolean),
       noBlockValues: listParse($('#cNb').value),
@@ -1213,6 +1321,13 @@
   }
   async function init() {
     $('#burger').onclick = () => $('#sidebar').classList.toggle('open');
+    history.scrollRestoration = 'manual';
+    window.addEventListener('scroll', () => {
+      if (routeIndex === null) return;
+      routeScrollPositions.set(routeIndex, window.scrollY);
+      clearTimeout(routeScrollTimer);
+      routeScrollTimer = setTimeout(saveRouteScroll, 150);
+    }, { passive: true });
     window.addEventListener('hashchange', go);
     let tt; const retheme = () => { clearTimeout(tt); tt = setTimeout(go, 150); };
     try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', retheme); new MutationObserver(retheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] }); } catch (e) { /* ignoré */ }

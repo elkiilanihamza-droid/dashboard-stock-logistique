@@ -127,6 +127,18 @@
       if (!profile || profile.role !== 'admin') throw new Error('Accès réservé à l’administrateur.');
       return need(await sb.from('profiles').select('id,email,full_name,role').order('email'), 'Lecture des comptes');
     },
+    async listLogisticsOwners() {
+      if (!profile || profile.role !== 'admin') throw new Error('Accès réservé à l’administrateur.');
+      const owners = [], pageSize = 500;
+      for (let from = 0; ; from += pageSize) {
+        const batch = need(await sb.from('profiles').select('id,email,full_name').order('id')
+          .range(from, from + pageSize - 1), 'Lecture des propriétaires logistiques');
+        owners.push(...batch);
+        if (batch.length < pageSize) break;
+      }
+      if (!owners.some(owner => owner.id === session.user.id)) throw new Error('Votre profil ne figure pas dans la liste des propriétaires.');
+      return owners;
+    },
     async inviteUser(email, fullName) {
       if (!profile || profile.role !== 'admin') throw new Error('Accès réservé à l’administrateur.');
       const { data, error } = await sb.functions.invoke('admin-invite-user', {
@@ -175,7 +187,27 @@
       const targetOwnerId = ownerId || session.user.id;
       if (targetOwnerId !== session.user.id && profile.role !== 'admin') throw new Error('Accès réservé à l’administrateur.');
       if (!window.LogisticsSupabaseStore) throw new Error('Le module logistique Supabase est indisponible.');
-      return window.LogisticsSupabaseStore.create(sb, targetOwnerId, options || {});
+      return window.LogisticsSupabaseStore.create(sb, targetOwnerId,
+        Object.assign({}, options || {}, { readOnly: targetOwnerId !== session.user.id || !!(options && options.readOnly) }));
+    },
+    async listKpiSources() {
+      if (!sb || !session) throw new Error('Connexion Supabase requise.');
+      const extractions = need(await sb.from('extractions')
+        .select('id,extraction_date,file_name,total_rows,total_palets,occupied_locations,occupancy_rate,metadata,status')
+        .order('extraction_date', { ascending: false }).limit(100), 'Lecture des sources KPI stock');
+      const configRow = need(await sb.from('settings').select('value').eq('key', 'config').maybeSingle(),
+        'Lecture de la configuration KPI');
+      const latestStockRows = [];
+      if (extractions && extractions[0] && extractions[0].id) {
+        for (let from = 0; ; from += CHUNK_ROWS) {
+          const batch = need(await sb.from('stock_details').select('raw_data,emplacement,produit,description,type_produit,status,quantite,unite,reception,date_limite,lot,type_blocage,contenant,date_reception')
+            .eq('extraction_id', extractions[0].id).order('id').range(from, from + CHUNK_ROWS - 1),
+            'Lecture détaillée KPI stock');
+          latestStockRows.push(...batch);
+          if (batch.length < CHUNK_ROWS) break;
+        }
+      }
+      return { extractions: extractions || [], config: configRow ? configRow.value : null, latestStockRows };
     },
     async init(Store, Audit, E) {
       if (!cfg.SUPABASE_URL || !cfg.SUPABASE_ANON_KEY) fail('Configuration manquante : renseignez SUPABASE_URL et SUPABASE_ANON_KEY dans config.js.');
@@ -217,6 +249,7 @@
       resetInactivityTimer();
 
       window.LogiStore = {
+        canImport: true,
         canWrite: profile.role === 'admin',
         async audit(op, detail, result) { return Audit.log(op, detail, result); },
         async list() {

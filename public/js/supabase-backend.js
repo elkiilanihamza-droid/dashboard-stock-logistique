@@ -35,7 +35,7 @@
   function authMessage(error) {
     const message = String(error && error.message || '');
     if (/fetch|network|failed to|délai|timeout/i.test(message)) return 'Connexion au service impossible ou trop lente. Vérifiez Internet, l’heure du poste et les restrictions réseau de votre entreprise.';
-    if (/invalid login credentials|invalid.*credentials/i.test(message)) return 'Adresse e-mail ou mot de passe incorrecte.';
+    if (/invalid login credentials|invalid.*credentials/i.test(message)) return 'Nom d’utilisateur ou mot de passe incorrect.';
     if (/email not confirmed/i.test(message)) return 'Cette adresse e-mail n’est pas encore confirmée. Vérifiez votre boîte de réception.';
     if (/too many requests|rate limit/i.test(message)) return 'Trop de tentatives. Patientez quelques minutes avant de réessayer.';
     return message || 'La demande a échoué. Réessayez ou contactez l’administrateur.';
@@ -43,17 +43,32 @@
   function renderLogin(resolve) {
     $('#nav').innerHTML = ''; $('#topActions').innerHTML = '';
     $('#view').innerHTML = '<div class="card" style="max-width:420px;margin:40px auto"><h2>Connexion</h2><p class="muted small">Accès réservé aux utilisateurs autorisés.</p>' +
-      '<form id="loginForm"><label class="f"><span>Adresse e-mail</span><input type="email" id="lgMail" autocomplete="username" required style="width:100%"></label>' +
+      '<form id="loginForm"><label class="f"><span>Nom d’utilisateur</span><input type="text" id="lgUsername" autocomplete="username" maxlength="32" placeholder="H.elkilani" required style="width:100%"></label>' +
       '<label class="f"><span>Mot de passe</span><input type="password" id="lgPwd" autocomplete="current-password" required style="width:100%"></label>' +
       '<div id="lgMsg" class="small" role="status" style="color:var(--bad);min-height:18px;margin-bottom:8px"></div><button class="primary" type="submit" id="lgBtn">Se connecter</button> <button type="button" id="forgotLink">Mot de passe oublié ?</button></form></div>';
     $('#forgotLink').onclick = () => renderForgot(resolve);
     $('#loginForm').onsubmit = async ev => {
       ev.preventDefault(); const b = $('#lgBtn'), msg = $('#lgMsg'); b.disabled = true; msg.textContent = '';
       try {
-        const { data, error } = await sb.auth.signInWithPassword({ email: $('#lgMail').value.trim(), password: $('#lgPwd').value });
-        if (error) throw error;
-        if (!data.session) throw new Error('Supabase n’a pas renvoyé de session.');
-        freshLogin = true; resolve(data.session);
+        const { data, error } = await sb.functions.invoke('username-login', {
+          body: { username: $('#lgUsername').value.trim(), password: $('#lgPwd').value }
+        });
+        if (error) {
+          if (error.context && typeof error.context.json === 'function') {
+            const detail = await error.context.json().catch(() => null);
+            if (detail && typeof detail.error === 'string') throw new Error(detail.error);
+          }
+          throw error;
+        }
+        if (!data || typeof data.access_token !== 'string' || typeof data.refresh_token !== 'string') {
+          throw new Error('Le service de connexion n’a pas renvoyé de session valide.');
+        }
+        const result = await sb.auth.setSession({
+          access_token: data.access_token, refresh_token: data.refresh_token
+        });
+        if (result.error) throw result.error;
+        if (!result.data.session) throw new Error('Supabase n’a pas renvoyé de session.');
+        freshLogin = true; resolve(result.data.session);
       } catch (error) { msg.textContent = authMessage(error); b.disabled = false; }
     };
   }
